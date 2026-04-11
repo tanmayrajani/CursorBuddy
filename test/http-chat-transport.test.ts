@@ -99,4 +99,25 @@ describe("HTTP chat transport", () => {
       ]);
     });
   });
+
+  it("resolves a fresh session id for each request when sessionId is a function", async () => {
+    const sessionIds: string[] = [];
+
+    const transport = createHttpChatTransport({
+      endpoint: "http://localhost:4310/api/chat",
+      sessionId: () => `session-${sessionIds.length + 1}`,
+      fetchImpl: async (_input, init) => {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        sessionIds.push(String(body.sessionId));
+        return createNdjsonResponse([{ type: "done" }]);
+      },
+    });
+
+    transport.runInference({ transcript: "first" });
+    transport.runInference({ transcript: "second" });
+
+    await waitFor(() => {
+      expect(sessionIds).toEqual(["session-1", "session-2"]);
+    });
+  });
 });
