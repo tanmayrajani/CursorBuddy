@@ -34,7 +34,7 @@ interface UseChatIPCOptions {
 
 interface UseChatIPCReturn {
   /** Trigger an inference run via Electron IPC */
-  runInference: (params: { transcript: string }) => void;
+  runInference: (params: RunInferenceParams) => void;
   /** Request TTS via Electron IPC. Returns null if not available. */
   speak: (text: string) => Promise<SpeakResult | null>;
 }
