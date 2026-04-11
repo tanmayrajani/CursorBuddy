@@ -4,6 +4,8 @@ const domSnippetSchema = z.object({
   text: z.string().min(1),
   html: z.string().optional(),
   selector: z.string().optional(),
+  x: z.number().finite().optional(),
+  y: z.number().finite().optional(),
 });
 
 const chatContextSchema = z.object({

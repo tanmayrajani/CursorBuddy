@@ -53,7 +53,10 @@ const CHAT_PANEL_STYLE_ID = "cursor-buddy-chat-panel-styles";
 
 // ── Component ─────────────────────────────────────────────
 
-export const ChatPanel: React.FC<{ height?: number; transport?: ChatTransport }> = ({
+export const ChatPanel: React.FC<{
+  height?: number | string;
+  transport?: ChatTransport;
+}> = ({
   height,
   transport,
 }) => {

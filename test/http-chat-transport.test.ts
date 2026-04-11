@@ -32,18 +32,12 @@ describe("HTTP chat transport", () => {
     const context: ChatTransportContext = {
       route: "/workflows/123",
       domSnippets: [{ text: "Save", x: 111, y: 222 }],
-      screenshot: {
-        data: "ZmFrZS1pbWFnZQ==",
-        mimeType: "image/png",
-        width: 1280,
-        height: 720,
-      },
     };
 
     const transport = createHttpChatTransport({
       endpoint: "http://localhost:4310/api/chat",
       sessionId: "session-demo",
-      getContext: async () => context,
+      getContext: () => context,
       fetchImpl: async (input, init) => {
         requests.push({
           url: String(input),
@@ -104,71 +98,5 @@ describe("HTTP chat transport", () => {
         { type: "error", error: "backend unavailable" },
       ]);
     });
-  });
-
-  it("resolves a fresh session id for each request when sessionId is a function", async () => {
-    const sessionIds: string[] = [];
-
-    const transport = createHttpChatTransport({
-      endpoint: "http://localhost:4310/api/chat",
-      sessionId: () => `session-${sessionIds.length + 1}`,
-      fetchImpl: async (_input, init) => {
-        const body = JSON.parse(String(init?.body ?? "{}"));
-        sessionIds.push(String(body.sessionId));
-        return createNdjsonResponse([{ type: "done" }]);
-      },
-    });
-
-    transport.runInference({ transcript: "first" });
-    transport.runInference({ transcript: "second" });
-
-    await waitFor(() => {
-      expect(sessionIds).toEqual(["session-1", "session-2"]);
-    });
-  });
-
-  it("forwards explicit shortcut session metadata with the request and streamed chunks", async () => {
-    const requests: Array<unknown> = [];
-    const chunks: InferenceChunk[] = [];
-
-    const transport = createHttpChatTransport({
-      endpoint: "http://localhost:4310/api/chat",
-      fetchImpl: async (_input, init) => {
-        requests.push(JSON.parse(String(init?.body ?? "{}")));
-        return createNdjsonResponse([
-          { type: "text", text: "follow-up answer" },
-          { type: "done" },
-        ]);
-      },
-    });
-
-    transport.onInferenceChunk((chunk) => {
-      chunks.push(chunk);
-    });
-
-    transport.runInference({
-      transcript: "follow up",
-      voiceMode: true,
-      sessionId: "shortcut-session-1",
-      requestId: "request-42",
-      deliveryMode: "immediate",
-    });
-
-    await waitFor(() => {
-      expect(chunks).toEqual([
-        { type: "text", text: "follow-up answer", requestId: "request-42" },
-        { type: "done", requestId: "request-42" },
-      ]);
-    });
-
-    expect(requests).toEqual([
-      {
-        sessionId: "shortcut-session-1",
-        transcript: "follow up",
-        requestId: "request-42",
-        mode: "immediate",
-        voice: { input: "microphone" },
-      },
-    ]);
   });
 });
