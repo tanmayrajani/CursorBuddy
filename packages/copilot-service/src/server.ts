@@ -5,12 +5,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CopilotClient } from "@github/copilot-sdk";
 import { createCopilotChatService } from "./service";
-import { createSdkCopilotRuntime } from "./sdk-runtime";
+import { createSdkCopilotRuntime, DEFAULT_COPILOT_MODEL } from "./sdk-runtime";
 
 const port = Number(process.env.CURSOR_BUDDY_PORT || 4310);
 const allowedOrigin =
   process.env.CURSOR_BUDDY_ALLOWED_ORIGIN || "http://localhost:3000";
-const model = process.env.CURSOR_BUDDY_MODEL || "gpt-4.1";
+const model = process.env.CURSOR_BUDDY_MODEL || DEFAULT_COPILOT_MODEL;
 const currentDir = fileURLToPath(new URL(".", import.meta.url));
 const repoRoot = path.resolve(currentDir, "../../../");
 const iifeBundlePath = path.join(repoRoot, "dist-lib", "cursor-buddy.iife.js");

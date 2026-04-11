@@ -1,3 +1,6 @@
+import { unlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { approveAll } from "@github/copilot-sdk";
 import type { CopilotRuntime } from "./service";
 import type { CopilotChatRequest } from "./protocol";
@@ -28,13 +31,9 @@ export interface SdkCopilotRuntimeOptions {
   model?: string;
 }
 
+export const DEFAULT_COPILOT_MODEL = "gpt-5.4-mini";
+
 export type CopilotAttachment =
-  | {
-      type: "blob";
-      data: string;
-      mimeType: string;
-      displayName?: string;
-    }
   | {
       type: "file";
       path: string;
@@ -88,7 +87,7 @@ export function createSdkCopilotRuntime(
   options: SdkCopilotRuntimeOptions
 ): CopilotRuntime {
   const sessions = new Map<string, CopilotSessionLike>();
-  const model = options.model ?? "gpt-4.1";
+  const model = options.model ?? DEFAULT_COPILOT_MODEL;
 
   async function createSession(sessionId: string): Promise<CopilotSessionLike> {
     const session = await options.client.createSession({
@@ -109,7 +108,10 @@ export function createSdkCopilotRuntime(
       }
 
       const prompt = buildCursorBuddyPrompt(request);
-      const attachments = buildAttachments(request);
+      const screenshotAttachment = await createScreenshotAttachment(request);
+      const attachments = screenshotAttachment
+        ? [screenshotAttachment.attachment]
+        : undefined;
       let response: AssistantMessage | undefined;
 
       try {
@@ -121,6 +123,8 @@ export function createSdkCopilotRuntime(
 
         session = await createSession(request.sessionId);
         response = await session.sendAndWait({ prompt, attachments });
+      } finally {
+        await screenshotAttachment?.cleanup();
       }
 
       yield { type: "text", text: response?.data?.content ?? "" };
@@ -129,18 +133,41 @@ export function createSdkCopilotRuntime(
   };
 }
 
-function buildAttachments(request: CopilotChatRequest): CopilotAttachment[] | undefined {
+async function createScreenshotAttachment(request: CopilotChatRequest): Promise<{
+  attachment: CopilotAttachment;
+  cleanup: () => Promise<void>;
+} | undefined> {
   const screenshot = request.context?.screenshot;
   if (!screenshot) return undefined;
 
-  return [
-    {
-      type: "blob",
-      data: screenshot.data,
-      mimeType: screenshot.mimeType,
+  const extension = inferImageExtension(screenshot.mimeType);
+  const filename = `cursorbuddy-${request.sessionId}-${crypto.randomUUID()}.${extension}`;
+  const filePath = join(tmpdir(), filename);
+  await writeFile(filePath, Buffer.from(screenshot.data, "base64"));
+
+  return {
+    attachment: {
+      type: "file",
+      path: filePath,
       displayName: "frontend2-viewport.png",
     },
-  ];
+    cleanup: async () => {
+      await unlink(filePath).catch(() => undefined);
+    },
+  };
+}
+
+function inferImageExtension(mimeType: string): string {
+  switch (mimeType) {
+    case "image/jpeg":
+      return "jpg";
+    case "image/gif":
+      return "gif";
+    case "image/webp":
+      return "webp";
+    default:
+      return "png";
+  }
 }
 
 function isMissingSessionError(error: unknown): boolean {

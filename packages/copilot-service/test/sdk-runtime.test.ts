@@ -87,16 +87,15 @@ describe("SDK Copilot runtime", () => {
     ]);
     expect(prompts[0]).toContain("user request: where do i save?");
     expect(prompts[0]).toContain("screenshot attached: yes");
-    expect(attachmentsSeen).toEqual([
-      [
-        {
-          type: "blob",
-          data: "ZmFrZS1pbWFnZQ==",
-          mimeType: "image/png",
-          displayName: "frontend2-viewport.png",
-        },
-      ],
-    ]);
+    expect(attachmentsSeen).toHaveLength(1);
+    expect(Array.isArray(attachmentsSeen[0])).toBe(true);
+    const firstAttachment = (attachmentsSeen[0] as Array<Record<string, unknown>>)[0];
+    expect(firstAttachment).toMatchObject({
+      type: "file",
+      displayName: "frontend2-viewport.png",
+    });
+    expect(typeof firstAttachment.path).toBe("string");
+    expect(String(firstAttachment.path)).toMatch(/cursorbuddy-frontend2-demo-.*\.png$/);
     expect(events).toEqual([
       { type: "text", text: "click save [POINT:320,64:save]" },
       { type: "done" },
@@ -144,6 +143,49 @@ describe("SDK Copilot runtime", () => {
     expect(createSessionCount).toBe(2);
     expect(events).toEqual([
       { type: "text", text: "fresh session reply [POINT:none]" },
+      { type: "done" },
+    ]);
+  });
+
+  it("defaults new sessions to gpt-5.4-mini when no model override is provided", async () => {
+    const createSessionCalls: Array<{ sessionId: string; model: string }> = [];
+
+    const runtime = createSdkCopilotRuntime({
+      client: {
+        async createSession(options) {
+          createSessionCalls.push({
+            sessionId: options.sessionId,
+            model: options.model,
+          });
+
+          return {
+            async sendAndWait() {
+              return {
+                data: {
+                  content: "vision-capable default [POINT:none]",
+                },
+              };
+            },
+          };
+        },
+      },
+    });
+
+    const events = await collect(
+      runtime.respond({
+        sessionId: "frontend2-demo",
+        transcript: "what do you see?",
+      })
+    );
+
+    expect(createSessionCalls).toEqual([
+      {
+        sessionId: "frontend2-demo",
+        model: "gpt-5.4-mini",
+      },
+    ]);
+    expect(events).toEqual([
+      { type: "text", text: "vision-capable default [POINT:none]" },
       { type: "done" },
     ]);
   });
