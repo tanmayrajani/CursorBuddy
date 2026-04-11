@@ -9,7 +9,10 @@ type AssistantMessage = {
 };
 
 export interface CopilotSessionLike {
-  sendAndWait(options: { prompt: string }): Promise<AssistantMessage | undefined>;
+  sendAndWait(options: {
+    prompt: string;
+    attachments?: CopilotAttachment[];
+  }): Promise<AssistantMessage | undefined>;
 }
 
 export interface CopilotClientLike {
@@ -24,6 +27,19 @@ export interface SdkCopilotRuntimeOptions {
   client: CopilotClientLike;
   model?: string;
 }
+
+export type CopilotAttachment =
+  | {
+      type: "blob";
+      data: string;
+      mimeType: string;
+      displayName?: string;
+    }
+  | {
+      type: "file";
+      path: string;
+      displayName?: string;
+    };
 
 export function buildCursorBuddyPrompt(request: CopilotChatRequest): string {
   const domSnippets = request.context?.domSnippets ?? [];
@@ -46,6 +62,13 @@ export function buildCursorBuddyPrompt(request: CopilotChatRequest): string {
   if (request.context?.appState) {
     lines.push("- app state:");
     lines.push(JSON.stringify(request.context.appState, null, 2));
+  }
+
+  if (request.context?.screenshot) {
+    lines.push("- screenshot attached: yes");
+    lines.push(
+      "  use the screenshot alongside the DOM snippets when labels, icons, or layout details are relevant."
+    );
   }
 
   if (domSnippets.length > 0) {
@@ -86,23 +109,38 @@ export function createSdkCopilotRuntime(
       }
 
       const prompt = buildCursorBuddyPrompt(request);
+      const attachments = buildAttachments(request);
       let response: AssistantMessage | undefined;
 
       try {
-        response = await session.sendAndWait({ prompt });
+        response = await session.sendAndWait({ prompt, attachments });
       } catch (error) {
         if (!isMissingSessionError(error)) {
           throw error;
         }
 
         session = await createSession(request.sessionId);
-        response = await session.sendAndWait({ prompt });
+        response = await session.sendAndWait({ prompt, attachments });
       }
 
       yield { type: "text", text: response?.data?.content ?? "" };
       yield { type: "done" };
     },
   };
+}
+
+function buildAttachments(request: CopilotChatRequest): CopilotAttachment[] | undefined {
+  const screenshot = request.context?.screenshot;
+  if (!screenshot) return undefined;
+
+  return [
+    {
+      type: "blob",
+      data: screenshot.data,
+      mimeType: screenshot.mimeType,
+      displayName: "frontend2-viewport.png",
+    },
+  ];
 }
 
 function isMissingSessionError(error: unknown): boolean {

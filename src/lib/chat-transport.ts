@@ -33,12 +33,20 @@ export interface ChatTransportDomSnippet {
   y?: number;
 }
 
+export interface ChatTransportScreenshot {
+  data: string;
+  mimeType: string;
+  width?: number;
+  height?: number;
+}
+
 export interface ChatTransportContext {
   route?: string;
   workflow?: string;
   appState?: Record<string, unknown>;
   selectedText?: string;
   domSnippets?: ChatTransportDomSnippet[];
+  screenshot?: ChatTransportScreenshot;
 }
 
 export interface ChatTransport {
@@ -51,7 +59,7 @@ export interface ChatTransport {
 export interface HttpChatTransportOptions {
   endpoint: string;
   sessionId?: string | (() => string);
-  getContext?: () => ChatTransportContext | undefined;
+  getContext?: () => ChatTransportContext | Promise<ChatTransportContext | undefined> | undefined;
   fetchImpl?: typeof fetch;
   headers?: Record<string, string>;
 }
@@ -142,6 +150,7 @@ export function createHttpChatTransport(
     runInference(params) {
       void (async () => {
         try {
+          const context = await options.getContext?.();
           const response = await fetchImpl(options.endpoint, {
             method: "POST",
             headers: {
@@ -155,7 +164,7 @@ export function createHttpChatTransport(
                   : options.sessionId ?? crypto.randomUUID(),
               transcript: params.transcript,
               attachments: params.attachments,
-              context: options.getContext?.(),
+              context,
               voice: {
                 input: params.voiceMode ? "microphone" : "text",
               },

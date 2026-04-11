@@ -38,6 +38,7 @@ describe("SDK Copilot runtime", () => {
 
   it("creates a session and returns the assistant content as text plus done", async () => {
     const prompts: string[] = [];
+    const attachmentsSeen: unknown[] = [];
     const createSessionCalls: Array<{ sessionId: string; model: string }> = [];
 
     const runtime = createSdkCopilotRuntime({
@@ -49,8 +50,9 @@ describe("SDK Copilot runtime", () => {
           });
 
           return {
-            async sendAndWait({ prompt }) {
+            async sendAndWait({ prompt, attachments }) {
               prompts.push(prompt);
+              attachmentsSeen.push(attachments);
               return {
                 data: {
                   content: "click save [POINT:320,64:save]",
@@ -69,6 +71,10 @@ describe("SDK Copilot runtime", () => {
         transcript: "where do i save?",
         context: {
           route: "/workflows/1/edit",
+          screenshot: {
+            data: "ZmFrZS1pbWFnZQ==",
+            mimeType: "image/png",
+          },
         },
       })
     );
@@ -80,6 +86,17 @@ describe("SDK Copilot runtime", () => {
       },
     ]);
     expect(prompts[0]).toContain("user request: where do i save?");
+    expect(prompts[0]).toContain("screenshot attached: yes");
+    expect(attachmentsSeen).toEqual([
+      [
+        {
+          type: "blob",
+          data: "ZmFrZS1pbWFnZQ==",
+          mimeType: "image/png",
+          displayName: "frontend2-viewport.png",
+        },
+      ],
+    ]);
     expect(events).toEqual([
       { type: "text", text: "click save [POINT:320,64:save]" },
       { type: "done" },
