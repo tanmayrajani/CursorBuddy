@@ -27,7 +27,7 @@ import {
   viewportAnchor,
   type ViewportBounds,
 } from "./lib/viewport-bounds";
-import type { VoiceState } from "./stores/cursor-store";
+import { useCursorStore, type VoiceState } from "./stores/cursor-store";
 
 // ── Public Types ──────────────────────────────────────────────
 
@@ -74,12 +74,15 @@ export interface CursorBuddyInstance {
 export interface CursorBuddyOptions {
   /** Element to mount the overlay into. Defaults to document.body. */
   container?: HTMLElement;
+  /** Start with the overlay hidden until an explicit show event occurs. */
+  startHidden?: boolean;
 }
 
 // ── Init ──────────────────────────────────────────────────────
 
 export function init(options?: CursorBuddyOptions): CursorBuddyInstance {
   const container = options?.container ?? document.body;
+  useCursorStore.getState().setIsOverlayVisible(options?.startHidden !== true);
 
   const hostElement = document.createElement("div");
   hostElement.id = "cursor-buddy-root";
