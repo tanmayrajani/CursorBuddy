@@ -27,7 +27,7 @@ import {
   viewportAnchor,
   type ViewportBounds,
 } from "./lib/viewport-bounds";
-import { useCursorStore, type VoiceState } from "./stores/cursor-store";
+import type { VoiceState } from "./stores/cursor-store";
 
 // ── Public Types ──────────────────────────────────────────────
 
@@ -74,15 +74,12 @@ export interface CursorBuddyInstance {
 export interface CursorBuddyOptions {
   /** Element to mount the overlay into. Defaults to document.body. */
   container?: HTMLElement;
-  /** Start with the overlay hidden until an explicit show event occurs. */
-  startHidden?: boolean;
 }
 
 // ── Init ──────────────────────────────────────────────────────
 
 export function init(options?: CursorBuddyOptions): CursorBuddyInstance {
   const container = options?.container ?? document.body;
-  useCursorStore.getState().setIsOverlayVisible(options?.startHidden !== true);
 
   const hostElement = document.createElement("div");
   hostElement.id = "cursor-buddy-root";
@@ -173,24 +170,13 @@ export function init(options?: CursorBuddyOptions): CursorBuddyInstance {
 export { eventBus } from "./events/event-bus";
 export { getViewportBounds, viewportAnchor, randomPointInViewport } from "./lib/viewport-bounds";
 export { ChatPanel } from "./components/ChatPanel";
-export { mountChatPanel } from "./lib/mount-chat-panel";
-export { createBrowserVoiceController } from "./lib/voice-controller";
 export type {
   ChatTransport,
-  ChatTransportContext,
-  ChatTransportDomSnippet,
-  HttpChatTransportOptions,
   InferenceChunk,
   TranscriptData,
   SpeakResult,
   RunInferenceParams,
 } from "./lib/chat-transport";
-export { createHttpChatTransport } from "./lib/chat-transport";
-export type { MountChatPanelOptions, MountedChatPanel } from "./lib/mount-chat-panel";
-export type {
-  BrowserVoiceControllerOptions,
-  VoiceController,
-} from "./lib/voice-controller";
 export type { ViewportBounds } from "./lib/viewport-bounds";
 export type { VoiceState } from "./stores/cursor-store";
 export type { EventName, AllEvents } from "./events/event-bus";
