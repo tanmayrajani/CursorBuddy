@@ -29,7 +29,7 @@
     "dev:copilot-service": "tsx packages/copilot-service/src/server.ts",
     "dev:electron": "vite & sleep 2 && electron .",
     "build": "tsc && vite build",
-    "build:lib": "NODE_ENV=production vite build --config vite.lib.config.ts && tsc -p tsconfig.lib.json",
+    "build:lib": "NODE_ENV=production vite build --config vite.lib.config.ts && tsc -p tsconfig.lib.json && mkdir -p dist-lib && cp dist/cursor-buddy.iife.js dist/cursor-buddy.iife.js.map dist/cursor-buddy.es.js dist/cursor-buddy.es.js.map dist/index.d.ts dist-lib/",
     "demo:frontend2": "npm run build:lib && npm run dev:copilot-service",
     "test": "vitest run",
     "test:watch": "vitest",

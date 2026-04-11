@@ -13,7 +13,7 @@ const allowedOrigin =
 const model = process.env.CURSOR_BUDDY_MODEL || "gpt-4.1";
 const currentDir = fileURLToPath(new URL(".", import.meta.url));
 const repoRoot = path.resolve(currentDir, "../../../");
-const iifeBundlePath = path.join(repoRoot, "dist", "cursor-buddy.iife.js");
+const iifeBundlePath = path.join(repoRoot, "dist-lib", "cursor-buddy.iife.js");
 
 function resolveCliPath(): string | undefined {
   if (process.env.COPILOT_CLI_PATH) {
@@ -45,7 +45,10 @@ const service = createCopilotChatService(
 
 function writeCorsHeaders(res: import("node:http").ServerResponse) {
   res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Content-Type, sentry-trace, baggage"
+  );
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
 }
 
