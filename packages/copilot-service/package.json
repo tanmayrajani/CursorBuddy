@@ -1,0 +1,11 @@
+{
+  "name": "@cursor-buddy/copilot-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Server-side Copilot service for CursorBuddy web integrations",
+  "main": "./src/index.ts",
+  "scripts": {
+    "test": "vitest run"
+  }
+}

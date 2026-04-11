@@ -1,6 +1,7 @@
 {
   "name": "cursor-buddy",
   "version": "0.1.0",
+  "packageManager": "pnpm@10.7.1",
   "private": false,
   "license": "AGPL-3.0-only",
   "description": "CursorBuddy — drop-in animated cursor companion for any web page or Electron app",
