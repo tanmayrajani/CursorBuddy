@@ -42,11 +42,14 @@ export type CopilotAttachment =
 
 export function buildCursorBuddyPrompt(request: CopilotChatRequest): string {
   const domSnippets = request.context?.domSnippets ?? [];
+  const screenshot = request.context?.screenshot;
 
   const lines = [
     "you are cursorbuddy, a concise assistant embedded inside frontend2.",
     "answer in a short, helpful way.",
-    "if one of the provided visible elements is the best place to guide the user, append a point tag at the very end using the exact provided coordinates in the format [POINT:x,y:label].",
+    "if pointing would help, append a point tag at the very end in the format [POINT:x,y:label] using integer viewport pixel coordinates.",
+    "if visible elements already include x/y coordinates, use those exact coordinates.",
+    "if DOM coordinates are unavailable and a screenshot is attached, infer integer x,y coordinates directly from the screenshot.",
     "if pointing would not help, append [POINT:none].",
     "",
     "current app context:",
@@ -63,10 +66,18 @@ export function buildCursorBuddyPrompt(request: CopilotChatRequest): string {
     lines.push(JSON.stringify(request.context.appState, null, 2));
   }
 
-  if (request.context?.screenshot) {
+  if (screenshot) {
     lines.push("- screenshot attached: yes");
+    if (screenshot.width && screenshot.height) {
+      lines.push(`- screenshot viewport: ${screenshot.width}x${screenshot.height} pixels`);
+      lines.push(
+        "  top-left of the screenshot is (0,0); use screenshot coordinates relative to that viewport."
+      );
+    }
     lines.push(
-      "  use the screenshot alongside the DOM snippets when labels, icons, or layout details are relevant."
+      domSnippets.length > 0
+        ? "  use the screenshot alongside the DOM snippets when labels, icons, or layout details are relevant."
+        : "  DOM snippets are disabled for this request, so rely on the screenshot for locating visible CTAs, links, icons, and layout."
     );
   }
 
