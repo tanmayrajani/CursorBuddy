@@ -13,7 +13,12 @@ import { eventBus } from "../events/event-bus";
 import { parsePointingCoordinates } from "../lib/point-tag-parser";
 import { DS } from "../lib/design-tokens";
 import { useChatIPC } from "../hooks/use-chat-ipc";
-import type { InferenceChunk, TranscriptData } from "../hooks/use-chat-ipc";
+import type {
+  ChatTransport,
+  InferenceChunk,
+  SpeakResult,
+  TranscriptData,
+} from "../lib/chat-transport";
 
 // ── Types ─────────────────────────────────────────────────
 
@@ -48,7 +53,10 @@ const CHAT_PANEL_STYLE_ID = "cursor-buddy-chat-panel-styles";
 
 // ── Component ─────────────────────────────────────────────
 
-export const ChatPanel: React.FC<{ height?: number }> = ({ height }) => {
+export const ChatPanel: React.FC<{ height?: number; transport?: ChatTransport }> = ({
+  height,
+  transport,
+}) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
@@ -109,7 +117,7 @@ export const ChatPanel: React.FC<{ height?: number }> = ({ height }) => {
   }, []);
 
   // Refs for IPC functions to break circular dependency between callbacks and hook
-  const speakRef = useRef<(text: string) => Promise<import("../hooks/use-chat-ipc").SpeakResult | null>>(
+  const speakRef = useRef<(text: string) => Promise<SpeakResult | null>>(
     async () => null
   );
 
@@ -227,6 +235,7 @@ export const ChatPanel: React.FC<{ height?: number }> = ({ height }) => {
   const { runInference, speak } = useChatIPC({
     onInferenceChunk: handleInferenceChunk,
     onTranscript: handleTranscript,
+    transport,
   });
 
   // ── Send message ──────────────────────────────────────────

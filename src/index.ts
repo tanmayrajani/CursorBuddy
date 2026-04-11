@@ -170,6 +170,13 @@ export function init(options?: CursorBuddyOptions): CursorBuddyInstance {
 export { eventBus } from "./events/event-bus";
 export { getViewportBounds, viewportAnchor, randomPointInViewport } from "./lib/viewport-bounds";
 export { ChatPanel } from "./components/ChatPanel";
+export type {
+  ChatTransport,
+  InferenceChunk,
+  TranscriptData,
+  SpeakResult,
+  RunInferenceParams,
+} from "./lib/chat-transport";
 export type { ViewportBounds } from "./lib/viewport-bounds";
 export type { VoiceState } from "./stores/cursor-store";
 export type { EventName, AllEvents } from "./events/event-bus";
