@@ -4,15 +4,6 @@ const domSnippetSchema = z.object({
   text: z.string().min(1),
   html: z.string().optional(),
   selector: z.string().optional(),
-  x: z.number().finite().optional(),
-  y: z.number().finite().optional(),
-});
-
-const screenshotSchema = z.object({
-  data: z.string().min(1),
-  mimeType: z.string().min(1),
-  width: z.number().int().positive().optional(),
-  height: z.number().int().positive().optional(),
 });
 
 const chatContextSchema = z.object({
@@ -21,7 +12,6 @@ const chatContextSchema = z.object({
   appState: z.record(z.string(), z.unknown()).optional(),
   selectedText: z.string().optional(),
   domSnippets: z.array(domSnippetSchema).optional(),
-  screenshot: screenshotSchema.optional(),
 });
 
 const voiceRequestSchema = z.object({
