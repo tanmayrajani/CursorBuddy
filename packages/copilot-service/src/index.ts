@@ -11,3 +11,10 @@ export {
   type CopilotChatService,
   type CopilotRuntime,
 } from "./service";
+export {
+  buildCursorBuddyPrompt,
+  createSdkCopilotRuntime,
+  type CopilotClientLike,
+  type CopilotSessionLike,
+  type SdkCopilotRuntimeOptions,
+} from "./sdk-runtime";

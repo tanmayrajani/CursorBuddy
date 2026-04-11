@@ -26,9 +26,11 @@
   ],
   "scripts": {
     "dev": "vite",
+    "dev:copilot-service": "tsx packages/copilot-service/src/server.ts",
     "dev:electron": "vite & sleep 2 && electron .",
     "build": "tsc && vite build",
     "build:lib": "NODE_ENV=production vite build --config vite.lib.config.ts && tsc -p tsconfig.lib.json",
+    "demo:frontend2": "npm run build:lib && npm run dev:copilot-service",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:web": "npm run build:lib && open http://localhost:3333/test.html && npx serve -p 3333 .",
@@ -48,6 +50,7 @@
     }
   },
   "dependencies": {
+    "@github/copilot-sdk": "^0.2.2",
     "@anthropic-ai/sdk": "^0.86.1",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "esbuild": "^0.21.5",
@@ -66,6 +69,7 @@
     "@vitejs/plugin-react": "^4.4.1",
     "electron": "^34.0.0",
     "jsdom": "^26.1.0",
+    "tsx": "^4.19.4",
     "typescript": "^5.8.3",
     "vite": "^6.3.2",
     "vitest": "^3.2.4"

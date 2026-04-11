@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildCursorBuddyPrompt,
+  createSdkCopilotRuntime,
+} from "../src/sdk-runtime";
+
+async function collect<T>(iterable: AsyncIterable<T>): Promise<T[]> {
+  const items: T[] = [];
+  for await (const item of iterable) items.push(item);
+  return items;
+}
+
+describe("SDK Copilot runtime", () => {
+  it("builds a prompt with route and visible element coordinates", () => {
+    const prompt = buildCursorBuddyPrompt({
+      sessionId: "session-1",
+      transcript: "where do i save?",
+      context: {
+        route: "/workflows/1/edit",
+        appState: { dirty: true },
+        domSnippets: [
+          {
+            text: "Save changes",
+            selector: "[data-testid='save']",
+            x: 320,
+            y: 64,
+          },
+        ],
+      },
+    });
+
+    expect(prompt).toContain("route: /workflows/1/edit");
+    expect(prompt).toContain('text="Save changes"');
+    expect(prompt).toContain("x=320 y=64");
+    expect(prompt).toContain("user request: where do i save?");
+    expect(prompt).toContain("[POINT:x,y:label]");
+  });
+
+  it("creates a session and returns the assistant content as text plus done", async () => {
+    const prompts: string[] = [];
+    const createSessionCalls: Array<{ sessionId: string; model: string }> = [];
+
+    const runtime = createSdkCopilotRuntime({
+      client: {
+        async createSession(options) {
+          createSessionCalls.push({
+            sessionId: options.sessionId,
+            model: options.model,
+          });
+
+          return {
+            async sendAndWait({ prompt }) {
+              prompts.push(prompt);
+              return {
+                data: {
+                  content: "click save [POINT:320,64:save]",
+                },
+              };
+            },
+          };
+        },
+      },
+      model: "gpt-5",
+    });
+
+    const events = await collect(
+      runtime.respond({
+        sessionId: "frontend2-demo",
+        transcript: "where do i save?",
+        context: {
+          route: "/workflows/1/edit",
+        },
+      })
+    );
+
+    expect(createSessionCalls).toEqual([
+      {
+        sessionId: "frontend2-demo",
+        model: "gpt-5",
+      },
+    ]);
+    expect(prompts[0]).toContain("user request: where do i save?");
+    expect(events).toEqual([
+      { type: "text", text: "click save [POINT:320,64:save]" },
+      { type: "done" },
+    ]);
+  });
+});
