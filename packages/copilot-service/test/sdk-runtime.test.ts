@@ -36,6 +36,28 @@ describe("SDK Copilot runtime", () => {
     expect(prompt).toContain("[POINT:x,y:label]");
   });
 
+  it("builds a screenshot-only prompt that explains viewport pixel coordinates", () => {
+    const prompt = buildCursorBuddyPrompt({
+      sessionId: "session-1",
+      transcript: "where is the save button?",
+      context: {
+        route: "/workflows/1/edit",
+        screenshot: {
+          data: "ZmFrZS1pbWFnZQ==",
+          mimeType: "image/png",
+          width: 1280,
+          height: 720,
+        },
+      },
+    });
+
+    expect(prompt).toContain("screenshot attached: yes");
+    expect(prompt).toContain("screenshot viewport: 1280x720 pixels");
+    expect(prompt).toContain("top-left of the screenshot is (0,0)");
+    expect(prompt).toContain("infer integer x,y coordinates directly from the screenshot");
+    expect(prompt).not.toContain("- visible elements:");
+  });
+
   it("creates a session and returns the assistant content as text plus done", async () => {
     const prompts: string[] = [];
     const attachmentsSeen: unknown[] = [];
