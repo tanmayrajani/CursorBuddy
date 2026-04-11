@@ -32,12 +32,18 @@ describe("HTTP chat transport", () => {
     const context: ChatTransportContext = {
       route: "/workflows/123",
       domSnippets: [{ text: "Save", x: 111, y: 222 }],
+      screenshot: {
+        data: "ZmFrZS1pbWFnZQ==",
+        mimeType: "image/png",
+        width: 1280,
+        height: 720,
+      },
     };
 
     const transport = createHttpChatTransport({
       endpoint: "http://localhost:4310/api/chat",
       sessionId: "session-demo",
-      getContext: () => context,
+      getContext: async () => context,
       fetchImpl: async (input, init) => {
         requests.push({
           url: String(input),

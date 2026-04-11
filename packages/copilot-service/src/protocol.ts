@@ -8,12 +8,20 @@ const domSnippetSchema = z.object({
   y: z.number().finite().optional(),
 });
 
+const screenshotSchema = z.object({
+  data: z.string().min(1),
+  mimeType: z.string().min(1),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+});
+
 const chatContextSchema = z.object({
   route: z.string().optional(),
   workflow: z.string().optional(),
   appState: z.record(z.string(), z.unknown()).optional(),
   selectedText: z.string().optional(),
   domSnippets: z.array(domSnippetSchema).optional(),
+  screenshot: screenshotSchema.optional(),
 });
 
 const voiceRequestSchema = z.object({

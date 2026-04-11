@@ -22,6 +22,12 @@ describe("Copilot service protocol", () => {
             selector: "[data-testid='save-button']",
           },
         ],
+        screenshot: {
+          data: "ZmFrZS1pbWFnZQ==",
+          mimeType: "image/png",
+          width: 1280,
+          height: 720,
+        },
       },
       voice: {
         input: "microphone",
@@ -36,6 +42,7 @@ describe("Copilot service protocol", () => {
     expect(request.context?.domSnippets?.[0]?.selector).toBe(
       "[data-testid='save-button']"
     );
+    expect(request.context?.screenshot?.mimeType).toBe("image/png");
     expect(request.voice?.input).toBe("microphone");
   });
 
