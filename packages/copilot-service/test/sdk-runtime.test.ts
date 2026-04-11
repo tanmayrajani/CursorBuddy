@@ -85,4 +85,49 @@ describe("SDK Copilot runtime", () => {
       { type: "done" },
     ]);
   });
+
+  it("recreates the Copilot session when a cached session is no longer found", async () => {
+    let createSessionCount = 0;
+
+    const runtime = createSdkCopilotRuntime({
+      client: {
+        async createSession() {
+          createSessionCount += 1;
+
+          if (createSessionCount === 1) {
+            return {
+              async sendAndWait() {
+                throw new Error(
+                  "Request session.send failed with message: Session not found: frontend2-demo"
+                );
+              },
+            };
+          }
+
+          return {
+            async sendAndWait() {
+              return {
+                data: {
+                  content: "fresh session reply [POINT:none]",
+                },
+              };
+            },
+          };
+        },
+      },
+    });
+
+    const events = await collect(
+      runtime.respond({
+        sessionId: "frontend2-demo",
+        transcript: "hello again",
+      })
+    );
+
+    expect(createSessionCount).toBe(2);
+    expect(events).toEqual([
+      { type: "text", text: "fresh session reply [POINT:none]" },
+      { type: "done" },
+    ]);
+  });
 });

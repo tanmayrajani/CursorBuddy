@@ -67,23 +67,47 @@ export function createSdkCopilotRuntime(
   const sessions = new Map<string, CopilotSessionLike>();
   const model = options.model ?? "gpt-4.1";
 
+  async function createSession(sessionId: string): Promise<CopilotSessionLike> {
+    const session = await options.client.createSession({
+      sessionId,
+      model,
+      onPermissionRequest: approveAll,
+    });
+    sessions.set(sessionId, session);
+    return session;
+  }
+
   return {
     async *respond(request) {
       let session = sessions.get(request.sessionId);
 
       if (!session) {
-        session = await options.client.createSession({
-          sessionId: request.sessionId,
-          model,
-          onPermissionRequest: approveAll,
-        });
-        sessions.set(request.sessionId, session);
+        session = await createSession(request.sessionId);
       }
 
       const prompt = buildCursorBuddyPrompt(request);
-      const response = await session.sendAndWait({ prompt });
+      let response: AssistantMessage | undefined;
+
+      try {
+        response = await session.sendAndWait({ prompt });
+      } catch (error) {
+        if (!isMissingSessionError(error)) {
+          throw error;
+        }
+
+        session = await createSession(request.sessionId);
+        response = await session.sendAndWait({ prompt });
+      }
+
       yield { type: "text", text: response?.data?.content ?? "" };
       yield { type: "done" };
     },
   };
+}
+
+function isMissingSessionError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.message.includes("Session not found")
+  );
 }

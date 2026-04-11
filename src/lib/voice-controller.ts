@@ -74,16 +74,12 @@ interface SpeechSynthesisLike {
 }
 
 export interface VoiceController {
-  startListening(options?: VoiceStartListeningOptions): Promise<void>;
+  startListening(): Promise<void>;
   stopListening(): Promise<string | null>;
   speak(text: string): Promise<void>;
   onListeningResult?(
     callback: (result: VoiceListeningResult) => void
   ): () => void;
-}
-
-export interface VoiceStartListeningOptions {
-  keepAliveDuringPauses?: boolean;
 }
 
 export interface VoiceListeningResult {
@@ -102,10 +98,7 @@ export function createBrowserVoiceController(
   options: BrowserVoiceControllerOptions = {}
 ): VoiceController {
   let recognition: SpeechRecognitionLike | null = null;
-  let recognitionCtor: SpeechRecognitionCtorLike | null = null;
-  let currentSegmentTranscript = "";
-  let transcriptSegments: string[] = [];
-  let keepAliveDuringPauses = false;
+  let finalTranscript = "";
   let pendingStop:
     | {
         resolve: (transcript: string | null) => void;
@@ -121,135 +114,86 @@ export function createBrowserVoiceController(
     listeningResultListeners.forEach((listener) => listener(result));
   };
 
-  const getCombinedTranscript = () => {
-    const transcript = transcriptSegments.join(" ").replace(/\s{2,}/g, " ").trim();
-    return transcript || null;
-  };
-
-  const clearSession = () => {
-    recognition = null;
-    currentSegmentTranscript = "";
-    transcriptSegments = [];
-    keepAliveDuringPauses = false;
-    recognitionCtor = null;
-    pendingStop = null;
-    pendingStopError = null;
-  };
-
-  const beginRecognition = (): Promise<void> => {
-    if (!recognitionCtor) {
-      return Promise.reject(
-        new Error("Speech recognition is not available in this browser.")
-      );
-    }
-
-    recognition = new recognitionCtor();
-    currentSegmentTranscript = "";
-
-    recognition.lang = options.lang ?? "en-US";
-    recognition.continuous = false;
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-
-    return new Promise<void>((resolve, reject) => {
-      let settled = false;
-
-      recognition!.onstart = () => {
-        settled = true;
-        resolve();
-      };
-
-      recognition!.onresult = (event) => {
-        currentSegmentTranscript = extractFinalTranscript(event.results);
-      };
-
-      recognition!.onerror = (event) => {
-        const normalizedError = normalizeRecognitionError(event.error);
-        if (event.error === "no-speech") {
-          pendingStopError = null;
-          return;
-        }
-
-        pendingStopError = normalizedError;
-        if (!settled) {
-          settled = true;
-          clearSession();
-          reject(normalizedError);
-        }
-      };
-
-      recognition!.onend = () => {
-        const segmentTranscript = currentSegmentTranscript.trim();
-        const stop = pendingStop;
-        const pendingError = pendingStopError;
-
-        if (segmentTranscript) {
-          transcriptSegments.push(segmentTranscript);
-        }
-
-        recognition = null;
-        currentSegmentTranscript = "";
-        pendingStop = null;
-        pendingStopError = null;
-
-        if (stop) {
-          const transcript = getCombinedTranscript();
-          clearSession();
-
-          if (pendingError) {
-            stop.reject(pendingError);
-            return;
-          }
-
-          stop.resolve(transcript);
-          return;
-        }
-
-        if (keepAliveDuringPauses && !pendingError) {
-          void beginRecognition().catch((error) => {
-            const normalizedError =
-              error instanceof Error ? error : new Error("Voice input failed.");
-            clearSession();
-            emitListeningResult({ transcript: null, error: normalizedError });
-          });
-          return;
-        }
-
-        const transcript = getCombinedTranscript();
-        clearSession();
-        emitListeningResult(
-          pendingError
-            ? { transcript: null, error: pendingError }
-            : { transcript }
-        );
-      };
-
-      try {
-        recognition!.start();
-      } catch (error) {
-        clearSession();
-        settled = true;
-        reject(
-          error instanceof Error ? error : new Error("Voice input could not start.")
-        );
-      }
-    });
-  };
-
   return {
-    async startListening(startOptions = {}) {
-      recognitionCtor = resolveSpeechRecognitionCtor(options);
-      if (!recognitionCtor) {
+    async startListening() {
+      const SpeechRecognitionCtor = resolveSpeechRecognitionCtor(options);
+      if (!SpeechRecognitionCtor) {
         throw new Error("Speech recognition is not available in this browser.");
       }
 
-      transcriptSegments = [];
-      currentSegmentTranscript = "";
+      recognition = new SpeechRecognitionCtor();
+      finalTranscript = "";
       pendingStop = null;
       pendingStopError = null;
-      keepAliveDuringPauses = startOptions.keepAliveDuringPauses === true;
 
-      await beginRecognition();
+      recognition.lang = options.lang ?? "en-US";
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+
+      await new Promise<void>((resolve, reject) => {
+        let settled = false;
+
+        recognition!.onstart = () => {
+          settled = true;
+          resolve();
+        };
+
+        recognition!.onresult = (event) => {
+          finalTranscript = extractFinalTranscript(event.results);
+        };
+
+        recognition!.onerror = (event) => {
+          const normalizedError = normalizeRecognitionError(event.error);
+          if (event.error === "no-speech") {
+            pendingStopError = null;
+            return;
+          }
+
+          pendingStopError = normalizedError;
+          if (!settled) {
+            settled = true;
+            recognition = null;
+            reject(normalizedError);
+          }
+        };
+
+        recognition!.onend = () => {
+          const transcript = finalTranscript.trim();
+          const stop = pendingStop;
+          const pendingError = pendingStopError;
+
+          recognition = null;
+          pendingStop = null;
+          pendingStopError = null;
+
+          if (stop) {
+            if (pendingError) {
+              stop.reject(pendingError);
+              return;
+            }
+
+            stop.resolve(transcript || null);
+            return;
+          }
+
+          emitListeningResult(
+            pendingError
+              ? { transcript: null, error: pendingError }
+              : { transcript: transcript || null }
+          );
+        };
+
+        try {
+          recognition!.start();
+        } catch (error) {
+          recognition = null;
+          settled = true;
+          reject(
+            error instanceof Error ? error : new Error("Voice input could not start.")
+          );
+        }
+      });
     },
 
     async stopListening() {

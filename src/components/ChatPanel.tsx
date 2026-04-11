@@ -19,6 +19,10 @@ import type {
   SpeakResult,
   TranscriptData,
 } from "../lib/chat-transport";
+import type {
+  VoiceController,
+  VoiceListeningResult,
+} from "../lib/voice-controller";
 
 // ── Types ─────────────────────────────────────────────────
 
@@ -56,21 +60,32 @@ const CHAT_PANEL_STYLE_ID = "cursor-buddy-chat-panel-styles";
 export const ChatPanel: React.FC<{
   height?: number | string;
   transport?: ChatTransport;
+  voiceController?: VoiceController;
+  mode?: "panel" | "shortcut-voice";
 }> = ({
   height,
   transport,
+  voiceController,
+  mode = "panel",
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const streamingTextRef = useRef("");
+  const lastRequestModeRef = useRef<"text" | "voice">("text");
+  const isListeningRef = useRef(false);
+  const bubbleTimeoutRef = useRef<number | null>(null);
+  const shortcutRequestUrlRef = useRef<string | null>(null);
   const thinkingStateRef = useRef<{
     messageId: string | null;
     startedAt: number | null;
     totalMs: number;
   }>({ messageId: null, startedAt: null, totalMs: 0 });
+  const isShortcutVoiceMode = mode === "shortcut-voice";
 
   // ── Inject keyframe styles once on mount ───────────────────
   useEffect(() => {
@@ -118,6 +133,70 @@ export const ChatPanel: React.FC<{
   const resetThinkingState = useCallback(() => {
     thinkingStateRef.current = { messageId: null, startedAt: null, totalMs: 0 };
   }, []);
+
+  useEffect(() => {
+    isListeningRef.current = isListening;
+  }, [isListening]);
+
+  useEffect(() => {
+    return () => {
+      if (bubbleTimeoutRef.current !== null) {
+        window.clearTimeout(bubbleTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const settleVoiceVisuals = useCallback((options?: { hideOverlay?: boolean }) => {
+    eventBus.emit("voice:audio-level", { level: 0 });
+    eventBus.emit("cursor:set-voice-state", { state: "idle" });
+    if (isShortcutVoiceMode && options?.hideOverlay !== false) {
+      eventBus.emit("cursor:hide");
+    }
+  }, [isShortcutVoiceMode]);
+
+  const clearShortcutBubble = useCallback((options?: { hideOverlay?: boolean }) => {
+    if (!isShortcutVoiceMode) return;
+
+    if (bubbleTimeoutRef.current !== null) {
+      window.clearTimeout(bubbleTimeoutRef.current);
+      bubbleTimeoutRef.current = null;
+    }
+
+    eventBus.emit("cursor:set-bubble-text", { text: "" });
+    if (options?.hideOverlay !== false) {
+      eventBus.emit("cursor:hide");
+    }
+  }, [isShortcutVoiceMode]);
+
+  const showShortcutBubble = useCallback((
+    text: string,
+    options?: {
+      hideAfterMs?: number;
+      hideOverlayOnDismiss?: boolean;
+      onDismiss?: () => void;
+    }
+  ) => {
+    if (!isShortcutVoiceMode) return;
+
+    if (bubbleTimeoutRef.current !== null) {
+      window.clearTimeout(bubbleTimeoutRef.current);
+      bubbleTimeoutRef.current = null;
+    }
+
+    eventBus.emit("cursor:show");
+    eventBus.emit("cursor:set-bubble-text", { text });
+
+    if (options?.hideAfterMs) {
+      bubbleTimeoutRef.current = window.setTimeout(() => {
+        eventBus.emit("cursor:set-bubble-text", { text: "" });
+        if (options.hideOverlayOnDismiss !== false) {
+          eventBus.emit("cursor:hide");
+        }
+        bubbleTimeoutRef.current = null;
+        options.onDismiss?.();
+      }, options.hideAfterMs);
+    }
+  }, [isShortcutVoiceMode]);
 
   // Refs for IPC functions to break circular dependency between callbacks and hook
   const speakRef = useRef<(text: string) => Promise<SpeakResult | null>>(
@@ -191,20 +270,59 @@ export const ChatPanel: React.FC<{
         return prev;
       });
 
-      // TTS
-      if (parsed.spokenText.trim()) {
-        eventBus.emit("cursor:set-voice-state", { state: "responding" });
-        speakRef.current(parsed.spokenText)
-          .then((result) => {
-            if (result?.ok && result.audioBase64) {
-              playAudioBase64(result.audioBase64, result.mimeType || "audio/mpeg");
-            }
-            eventBus.emit("cursor:set-voice-state", { state: "idle" });
-          })
-          .catch(() => {
-            console.warn("[ChatPanel] TTS speak() failed, resetting voice state");
-            eventBus.emit("cursor:set-voice-state", { state: "idle" });
+      const spokenText = parsed.spokenText.trim();
+
+      // TTS / spoken response
+      if (spokenText) {
+        const isShortcutVoiceReply =
+          isShortcutVoiceMode &&
+          lastRequestModeRef.current === "voice" &&
+          shortcutRequestUrlRef.current === window.location.href;
+
+        if (isShortcutVoiceReply) {
+          showShortcutBubble(spokenText, {
+            hideAfterMs: 5000,
+            onDismiss: () => {
+              shortcutRequestUrlRef.current = null;
+            },
           });
+        } else if (isShortcutVoiceMode) {
+          shortcutRequestUrlRef.current = null;
+        }
+
+        if (voiceController && lastRequestModeRef.current === "voice") {
+          eventBus.emit("cursor:set-voice-state", { state: "responding" });
+          void voiceController.speak(spokenText)
+            .then(() => {
+              settleVoiceVisuals({ hideOverlay: !isShortcutVoiceReply });
+            })
+            .catch(() => {
+              settleVoiceVisuals({ hideOverlay: !isShortcutVoiceReply });
+            });
+          streamingTextRef.current = "";
+          resetThinkingState();
+          return;
+        }
+
+        if (!voiceController) {
+          eventBus.emit("cursor:set-voice-state", { state: "responding" });
+          speakRef.current(parsed.spokenText)
+            .then((result) => {
+              if (result?.ok && result.audioBase64) {
+                playAudioBase64(result.audioBase64, result.mimeType || "audio/mpeg");
+              }
+              settleVoiceVisuals({ hideOverlay: !isShortcutVoiceReply });
+            })
+            .catch(() => {
+              console.warn("[ChatPanel] TTS speak() failed, resetting voice state");
+              settleVoiceVisuals({ hideOverlay: !isShortcutVoiceReply });
+            });
+        } else {
+          settleVoiceVisuals({ hideOverlay: !isShortcutVoiceReply });
+        }
+      } else {
+        shortcutRequestUrlRef.current = null;
+        settleVoiceVisuals();
       }
 
       streamingTextRef.current = "";
@@ -213,6 +331,17 @@ export const ChatPanel: React.FC<{
       finalizeThinkingChip();
       resetThinkingState();
       setIsStreaming(false);
+      if (
+        isShortcutVoiceMode &&
+        lastRequestModeRef.current === "voice" &&
+        shortcutRequestUrlRef.current === window.location.href
+      ) {
+        showShortcutBubble(`Error: ${chunk.error}`, { hideAfterMs: 5000 });
+        settleVoiceVisuals({ hideOverlay: false });
+      } else {
+        settleVoiceVisuals();
+      }
+      shortcutRequestUrlRef.current = null;
       setMessages((prev) => [
         ...prev,
         {
@@ -223,14 +352,23 @@ export const ChatPanel: React.FC<{
         },
       ]);
     }
-  }, [finalizeThinkingChip, resetThinkingState]);
+  }, [
+    finalizeThinkingChip,
+    isShortcutVoiceMode,
+    resetThinkingState,
+    settleVoiceVisuals,
+    showShortcutBubble,
+    voiceController,
+  ]);
 
   // ── Transcript handler (via IPC hook) ──────────────────────
   // Uses a ref to avoid circular deps: handleTranscript -> sendMessage -> runInference -> useChatIPC
-  const sendMessageRef = useRef<(text: string) => void>(() => {});
+  const sendMessageRef = useRef<(text: string, options?: { voiceMode?: boolean }) => void>(
+    () => {}
+  );
   const handleTranscript = useCallback((data: TranscriptData) => {
     if (data.isFinal && data.text.trim()) {
-      sendMessageRef.current(data.text.trim());
+      sendMessageRef.current(data.text.trim(), { voiceMode: true });
     }
   }, []);
 
@@ -243,8 +381,9 @@ export const ChatPanel: React.FC<{
 
   // ── Send message ──────────────────────────────────────────
   const sendMessage = useCallback(
-    (text: string) => {
+    (text: string, options?: { voiceMode?: boolean }) => {
       if (!text.trim() || isStreaming) return;
+      const isVoiceMessage = options?.voiceMode === true;
 
       const userMsg: ChatMessage = {
         id: crypto.randomUUID(),
@@ -269,16 +408,26 @@ export const ChatPanel: React.FC<{
 
       setMessages((prev) => [...prev, userMsg, assistantMsg]);
       setInput("");
+      setVoiceError(null);
       setIsStreaming(true);
       streamingTextRef.current = "";
+      lastRequestModeRef.current = isVoiceMessage ? "voice" : "text";
+      if (isShortcutVoiceMode && isVoiceMessage) {
+        shortcutRequestUrlRef.current = window.location.href;
+        showShortcutBubble("Thinking...");
+      }
 
       // Set cursor to processing
       eventBus.emit("cursor:set-voice-state", { state: "processing" });
 
       // Trigger inference via Electron IPC
-      runInference({ transcript: text.trim() });
+      runInference(
+        isVoiceMessage
+          ? { transcript: text.trim(), voiceMode: true }
+          : { transcript: text.trim() }
+      );
     },
-    [isStreaming, runInference]
+    [isShortcutVoiceMode, isStreaming, runInference, showShortcutBubble]
   );
 
   // Keep refs in sync so callbacks can call latest versions
@@ -294,6 +443,177 @@ export const ChatPanel: React.FC<{
     },
     [input, sendMessage]
   );
+
+  const handleVoiceListeningResult = useCallback((result: VoiceListeningResult) => {
+    isListeningRef.current = false;
+    setIsListening(false);
+
+    if (result.error) {
+      if (isShortcutVoiceMode) {
+        setVoiceError(null);
+        shortcutRequestUrlRef.current = null;
+        showShortcutBubble(result.error.message, { hideAfterMs: 5000 });
+        settleVoiceVisuals({ hideOverlay: false });
+      } else {
+        setVoiceError(result.error.message);
+        settleVoiceVisuals();
+      }
+      return;
+    }
+
+    if (!result.transcript?.trim()) {
+      if (isShortcutVoiceMode) {
+        setVoiceError(null);
+        shortcutRequestUrlRef.current = null;
+        showShortcutBubble("I didn't catch that.", { hideAfterMs: 1800 });
+        settleVoiceVisuals({ hideOverlay: false });
+      } else {
+        setVoiceError("I didn't catch that. Try again.");
+        settleVoiceVisuals();
+      }
+      return;
+    }
+
+    setVoiceError(null);
+    sendMessageRef.current(result.transcript.trim(), { voiceMode: true });
+  }, [isShortcutVoiceMode, settleVoiceVisuals, showShortcutBubble]);
+
+  const handleVoiceStart = useCallback(() => {
+    if (!voiceController || isStreaming || isListeningRef.current) return;
+
+    setVoiceError(null);
+    isListeningRef.current = true;
+    setIsListening(true);
+    if (isShortcutVoiceMode) {
+      eventBus.emit("cursor:show");
+      showShortcutBubble("Listening...");
+    }
+    eventBus.emit("cursor:set-voice-state", { state: "listening" });
+
+    void voiceController.startListening().catch((error) => {
+      handleVoiceListeningResult({
+        transcript: null,
+        error: error instanceof Error ? error : new Error("Voice input failed."),
+      });
+    });
+  }, [
+    handleVoiceListeningResult,
+    isListening,
+    isShortcutVoiceMode,
+    isStreaming,
+    showShortcutBubble,
+    voiceController,
+  ]);
+
+  const handleVoiceStop = useCallback(() => {
+    if (!voiceController || !isListeningRef.current) return;
+
+    isListeningRef.current = false;
+
+    void voiceController.stopListening()
+      .then((transcript) => {
+        handleVoiceListeningResult({ transcript });
+      })
+      .catch((error) => {
+        handleVoiceListeningResult({
+          transcript: null,
+          error: error instanceof Error ? error : new Error("Voice input failed."),
+        });
+      });
+  }, [handleVoiceListeningResult, voiceController]);
+
+  useEffect(() => {
+    if (!isShortcutVoiceMode || !voiceController?.onListeningResult) return;
+
+    return voiceController.onListeningResult((result) => {
+      if (!isListeningRef.current) return;
+      handleVoiceListeningResult(result);
+    });
+  }, [handleVoiceListeningResult, isShortcutVoiceMode, voiceController]);
+
+  useEffect(() => {
+    if (isShortcutVoiceMode || !isListening) return;
+
+    const stopListening = () => handleVoiceStop();
+    window.addEventListener("mouseup", stopListening);
+    window.addEventListener("blur", stopListening);
+
+    return () => {
+      window.removeEventListener("mouseup", stopListening);
+      window.removeEventListener("blur", stopListening);
+    };
+  }, [handleVoiceStop, isListening, isShortcutVoiceMode]);
+
+  useEffect(() => {
+    if (!isShortcutVoiceMode || !voiceController) return;
+
+    const handleWindowKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat) return;
+      if (event.altKey && event.code === "KeyZ") {
+        event.preventDefault();
+        handleVoiceStart();
+      }
+    };
+
+    const handleWindowKeyUp = (event: KeyboardEvent) => {
+      if (!isListening) return;
+      if (event.code === "KeyZ" || event.key === "Alt") {
+        event.preventDefault();
+        handleVoiceStop();
+      }
+    };
+
+    const handleWindowBlur = () => {
+      if (isListening) {
+        handleVoiceStop();
+      }
+    };
+
+    window.addEventListener("keydown", handleWindowKeyDown);
+    window.addEventListener("keyup", handleWindowKeyUp);
+    window.addEventListener("blur", handleWindowBlur);
+
+    return () => {
+      window.removeEventListener("keydown", handleWindowKeyDown);
+      window.removeEventListener("keyup", handleWindowKeyUp);
+      window.removeEventListener("blur", handleWindowBlur);
+    };
+  }, [handleVoiceStart, handleVoiceStop, isListening, isShortcutVoiceMode, voiceController]);
+
+  useEffect(() => {
+    if (!isShortcutVoiceMode) return;
+
+    let previousUrl = window.location.href;
+    const handleUrlChange = () => {
+      const nextUrl = window.location.href;
+      if (nextUrl === previousUrl) return;
+
+      previousUrl = nextUrl;
+      shortcutRequestUrlRef.current = null;
+      isListeningRef.current = false;
+      streamingTextRef.current = "";
+      resetThinkingState();
+      setIsListening(false);
+      setIsStreaming(false);
+      setVoiceError(null);
+      clearShortcutBubble({ hideOverlay: false });
+      settleVoiceVisuals();
+    };
+
+    const intervalId = window.setInterval(handleUrlChange, 250);
+    window.addEventListener("popstate", handleUrlChange);
+    window.addEventListener("hashchange", handleUrlChange);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("popstate", handleUrlChange);
+      window.removeEventListener("hashchange", handleUrlChange);
+    };
+  }, [clearShortcutBubble, isShortcutVoiceMode, resetThinkingState, settleVoiceVisuals]);
+
+  if (isShortcutVoiceMode) {
+    return null;
+  }
 
   return (
     <div
@@ -327,9 +647,19 @@ export const ChatPanel: React.FC<{
               lineHeight: 1.6,
             }}
           >
-            Type a message or use push-to-talk
-            <br />
-            (Ctrl+Alt+Space)
+            {voiceController ? (
+              <>
+                Type a message or hold the mic button
+                <br />
+                for voice mode
+              </>
+            ) : (
+              <>
+                Type a message or use push-to-talk
+                <br />
+                (Ctrl+Alt+Space)
+              </>
+            )}
           </div>
         )}
 
@@ -347,6 +677,23 @@ export const ChatPanel: React.FC<{
           borderTop: `1px solid ${COLORS.border}`,
         }}
       >
+        {voiceError && (
+          <div
+            role="alert"
+            style={{
+              marginBottom: 8,
+              padding: "8px 10px",
+              borderRadius: 10,
+              border: "1px solid rgba(248, 113, 113, 0.28)",
+              background: "rgba(127, 29, 29, 0.35)",
+              color: "#fca5a5",
+              fontSize: 12,
+              lineHeight: 1.5,
+            }}
+          >
+            {voiceError}
+          </div>
+        )}
         <div
           style={{
             display: "flex",
@@ -381,6 +728,32 @@ export const ChatPanel: React.FC<{
               maxHeight: 120,
             }}
           />
+          {voiceController && (
+            <button
+              type="button"
+              onMouseDown={handleVoiceStart}
+              aria-label="Hold to talk"
+              disabled={isStreaming}
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: "50%",
+                border: "none",
+                background: isListening ? "#2563eb" : COLORS.assistantBubble,
+                color: "#fff",
+                cursor: isStreaming ? "default" : "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 12,
+                fontWeight: 700,
+                lineHeight: 1,
+                flexShrink: 0,
+              }}
+            >
+              Mic
+            </button>
+          )}
           <button
             onClick={() => sendMessage(input)}
             disabled={isStreaming || !input.trim()}

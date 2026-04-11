@@ -171,6 +171,7 @@ export { eventBus } from "./events/event-bus";
 export { getViewportBounds, viewportAnchor, randomPointInViewport } from "./lib/viewport-bounds";
 export { ChatPanel } from "./components/ChatPanel";
 export { mountChatPanel } from "./lib/mount-chat-panel";
+export { createBrowserVoiceController } from "./lib/voice-controller";
 export type {
   ChatTransport,
   ChatTransportContext,
@@ -183,6 +184,10 @@ export type {
 } from "./lib/chat-transport";
 export { createHttpChatTransport } from "./lib/chat-transport";
 export type { MountChatPanelOptions, MountedChatPanel } from "./lib/mount-chat-panel";
+export type {
+  BrowserVoiceControllerOptions,
+  VoiceController,
+} from "./lib/voice-controller";
 export type { ViewportBounds } from "./lib/viewport-bounds";
 export type { VoiceState } from "./stores/cursor-store";
 export type { EventName, AllEvents } from "./events/event-bus";

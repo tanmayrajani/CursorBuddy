@@ -104,63 +104,6 @@ function createAutoEndingRecognitionCtor(finalTranscript: string | null) {
   };
 }
 
-function createSegmentedRecognitionCtor(segments: string[]) {
-  let instanceIndex = 0;
-
-  return class FakeSpeechRecognition {
-    lang = "";
-    continuous = false;
-    interimResults = false;
-    maxAlternatives = 1;
-    onstart: (() => void) | null = null;
-    onresult:
-      | ((event: {
-          results: Array<{
-            isFinal: boolean;
-            0: { transcript: string };
-          }>;
-        }) => void)
-      | null = null;
-    onerror: ((event: { error: string }) => void) | null = null;
-    onend: (() => void) | null = null;
-    private readonly segmentIndex = instanceIndex++;
-
-    start() {
-      queueMicrotask(() => {
-        this.onstart?.();
-        if (this.segmentIndex >= segments.length - 1) return;
-
-        this.onresult?.({
-          results: [
-            {
-              isFinal: true,
-              0: { transcript: segments[this.segmentIndex] },
-            },
-          ],
-        });
-        this.onend?.();
-      });
-    }
-
-    stop() {
-      queueMicrotask(() => {
-        const transcript = segments[this.segmentIndex];
-        if (transcript) {
-          this.onresult?.({
-            results: [
-              {
-                isFinal: true,
-                0: { transcript },
-              },
-            ],
-          });
-        }
-        this.onend?.();
-      });
-    }
-  };
-}
-
 function createVoiceController(options: Partial<BrowserVoiceControllerOptions> = {}) {
   const utterances: FakeSpeechSynthesisUtterance[] = [];
   const voiceController = createBrowserVoiceController({
@@ -203,30 +146,6 @@ describe("browser voice controller", () => {
     await voiceController.startListening();
 
     await expect(voiceController.stopListening()).resolves.toBe("show me settings");
-  });
-
-  it("keeps listening across pauses until stop is requested", async () => {
-    const results: Array<string | null> = [];
-    const { voiceController } = createVoiceController({
-      SpeechRecognitionCtor: createSegmentedRecognitionCtor([
-        "where is",
-        "the save button",
-      ]),
-    });
-
-    const unsubscribe = voiceController.onListeningResult?.((result) => {
-      results.push(result.transcript);
-    });
-
-    await voiceController.startListening({ keepAliveDuringPauses: true });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    expect(results).toEqual([]);
-    await expect(voiceController.stopListening()).resolves.toBe(
-      "where is the save button"
-    );
-
-    unsubscribe?.();
   });
 
   it("emits the final transcript when recognition ends naturally", async () => {
