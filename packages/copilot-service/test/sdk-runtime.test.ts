@@ -58,6 +58,64 @@ describe("SDK Copilot runtime", () => {
     expect(prompt).not.toContain("- visible elements:");
   });
 
+  it("includes compact KB evidence instead of requiring the full KB JSON in the prompt", () => {
+    const prompt = buildCursorBuddyPrompt(
+      {
+        sessionId: "session-1",
+        transcript: "where can i find archived receipts?",
+        context: {
+          route: "/expenses/receipt-inbox",
+        },
+      },
+      {
+        kbMatches: [
+          {
+            score: 42,
+            matchedTerms: ["archived receipts", "receipt inbox"],
+            article: {
+              url: "https://example.com/article",
+              title: "Manage Reimbursement Receipts Using Receipt Inbox",
+              module: "Airbase by Paylocity Expense",
+              breadcrumbs: [
+                "Home",
+                "Airbase by Paylocity Expense",
+                "Manage Reimbursement Receipts Using Receipt Inbox",
+              ],
+              ui_paths: ["Receipt Inbox"],
+              action_labels: ["Archived Receipts", "Restore", "Delete"],
+              sections: [
+                {
+                  heading: "Archived Receipts",
+                  parents: ["Manage Reimbursement Receipts Using Receipt Inbox"],
+                  navigation_clues: [
+                    "Archived Reimbursement receipts are listed under the Archived Receipts tab.",
+                  ],
+                },
+              ],
+            },
+            relevantSections: [
+              {
+                heading: "Archived Receipts",
+                parents: ["Manage Reimbursement Receipts Using Receipt Inbox"],
+                navigation_clues: [
+                  "Archived Reimbursement receipts are listed under the Archived Receipts tab.",
+                  "Hover over the three dots on the receipt to restore, delete, or download the receipt.",
+                ],
+              },
+            ],
+          },
+        ],
+      }
+    );
+
+    expect(prompt).toContain("- retrieved Airbase KB evidence:");
+    expect(prompt).toContain('article="Manage Reimbursement Receipts Using Receipt Inbox"');
+    expect(prompt).toContain("matched terms: archived receipts, receipt inbox");
+    expect(prompt).toContain("section: Archived Receipts");
+    expect(prompt).toContain("Hover over the three dots on the receipt to restore, delete, or download the receipt.");
+    expect(prompt).toContain("ask exactly one concise clarifying question");
+  });
+
   it("creates a session and returns the assistant content as text plus done", async () => {
     const prompts: string[] = [];
     const attachmentsSeen: unknown[] = [];
