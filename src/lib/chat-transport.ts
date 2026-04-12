@@ -4,6 +4,7 @@ export interface InferenceChunk {
   type: "thinking" | "text" | "done" | "error";
   text?: string;
   error?: string;
+  requestId?: string;
 }
 
 export interface TranscriptData {
@@ -23,6 +24,9 @@ export interface RunInferenceParams {
   model?: string;
   attachments?: string[];
   voiceMode?: boolean;
+  sessionId?: string;
+  requestId?: string;
+  deliveryMode?: "enqueue" | "immediate";
 }
 
 export interface ChatTransportDomSnippet {
@@ -159,11 +163,14 @@ export function createHttpChatTransport(
             },
             body: JSON.stringify({
               sessionId:
-                typeof options.sessionId === "function"
+                params.sessionId ??
+                (typeof options.sessionId === "function"
                   ? options.sessionId()
-                  : options.sessionId ?? crypto.randomUUID(),
+                  : options.sessionId ?? crypto.randomUUID()),
               transcript: params.transcript,
               attachments: params.attachments,
+              requestId: params.requestId,
+              mode: params.deliveryMode,
               context,
               voice: {
                 input: params.voiceMode ? "microphone" : "text",
@@ -185,11 +192,11 @@ export function createHttpChatTransport(
             const items = Array.isArray(payload) ? payload : [payload];
             for (const item of items) {
               if (item?.type === "text" && typeof item.text === "string") {
-                emit({ type: "text", text: item.text });
+                emit({ type: "text", text: item.text, requestId: params.requestId });
               } else if (item?.type === "error" && typeof item.error === "string") {
-                emit({ type: "error", error: item.error });
+                emit({ type: "error", error: item.error, requestId: params.requestId });
               } else if (item?.type === "done") {
-                emit({ type: "done" });
+                emit({ type: "done", requestId: params.requestId });
               }
             }
             return;
@@ -217,11 +224,11 @@ export function createHttpChatTransport(
                 | { type: "error"; error: string };
 
               if (event.type === "text") {
-                emit({ type: "text", text: event.text });
+                emit({ type: "text", text: event.text, requestId: params.requestId });
               } else if (event.type === "error") {
-                emit({ type: "error", error: event.error });
+                emit({ type: "error", error: event.error, requestId: params.requestId });
               } else if (event.type === "done") {
-                emit({ type: "done" });
+                emit({ type: "done", requestId: params.requestId });
               }
             }
           }
@@ -235,17 +242,17 @@ export function createHttpChatTransport(
             | { type: "error"; error: string };
 
           if (event.type === "text") {
-            emit({ type: "text", text: event.text });
+            emit({ type: "text", text: event.text, requestId: params.requestId });
           } else if (event.type === "error") {
-            emit({ type: "error", error: event.error });
+            emit({ type: "error", error: event.error, requestId: params.requestId });
           } else if (event.type === "done") {
-            emit({ type: "done" });
+            emit({ type: "done", requestId: params.requestId });
           }
         } catch (error) {
           const message =
             error instanceof Error ? error.message : "Failed to reach chat service.";
           inferenceListeners.forEach((listener) =>
-            listener({ type: "error", error: message })
+            listener({ type: "error", error: message, requestId: params.requestId })
           );
         }
       })();

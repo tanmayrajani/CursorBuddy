@@ -22,8 +22,17 @@ interface ElectronAPI {
   getScreenBounds: () => Promise<ScreenBounds>;
 
   // Inference
-  onInferenceChunk: (callback: (chunk: { type: string; text?: string; error?: string }) => void) => () => void;
-  runInference: (params: { transcript: string; provider?: string; model?: string; attachments?: string[]; voiceMode?: boolean }) => void;
+  onInferenceChunk: (callback: (chunk: { type: string; text?: string; error?: string; requestId?: string }) => void) => () => void;
+  runInference: (params: {
+    transcript: string;
+    provider?: string;
+    model?: string;
+    attachments?: string[];
+    voiceMode?: boolean;
+    sessionId?: string;
+    requestId?: string;
+    deliveryMode?: "enqueue" | "immediate";
+  }) => void;
 
   // STT
   onTranscript: (callback: (data: { text: string; isFinal: boolean }) => void) => () => void;
