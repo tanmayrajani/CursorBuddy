@@ -126,4 +126,49 @@ describe("HTTP chat transport", () => {
       expect(sessionIds).toEqual(["session-1", "session-2"]);
     });
   });
+
+  it("forwards explicit shortcut session metadata with the request and streamed chunks", async () => {
+    const requests: Array<unknown> = [];
+    const chunks: InferenceChunk[] = [];
+
+    const transport = createHttpChatTransport({
+      endpoint: "http://localhost:4310/api/chat",
+      fetchImpl: async (_input, init) => {
+        requests.push(JSON.parse(String(init?.body ?? "{}")));
+        return createNdjsonResponse([
+          { type: "text", text: "follow-up answer" },
+          { type: "done" },
+        ]);
+      },
+    });
+
+    transport.onInferenceChunk((chunk) => {
+      chunks.push(chunk);
+    });
+
+    transport.runInference({
+      transcript: "follow up",
+      voiceMode: true,
+      sessionId: "shortcut-session-1",
+      requestId: "request-42",
+      deliveryMode: "immediate",
+    });
+
+    await waitFor(() => {
+      expect(chunks).toEqual([
+        { type: "text", text: "follow-up answer", requestId: "request-42" },
+        { type: "done", requestId: "request-42" },
+      ]);
+    });
+
+    expect(requests).toEqual([
+      {
+        sessionId: "shortcut-session-1",
+        transcript: "follow up",
+        requestId: "request-42",
+        mode: "immediate",
+        voice: { input: "microphone" },
+      },
+    ]);
+  });
 });

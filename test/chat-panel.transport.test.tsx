@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ChatPanel } from "../src/components/ChatPanel";
 import { eventBus } from "../src/events/event-bus";
+import { resetSharedShortcutThreadController } from "../src/lib/shortcut-thread";
 import type {
   ChatTransport,
   InferenceChunk,
@@ -40,8 +41,9 @@ class FakeChatTransport implements ChatTransport {
     return null;
   }
 
-  emitInference(chunk: InferenceChunk) {
-    this.inferenceListeners.forEach((listener) => listener(chunk));
+  emitInference(chunk: InferenceChunk, requestId?: string) {
+    const nextChunk = requestId ? { ...chunk, requestId } : chunk;
+    this.inferenceListeners.forEach((listener) => listener(nextChunk));
   }
 }
 
@@ -83,6 +85,7 @@ afterEach(() => {
   vi.useRealTimers();
   cleanup();
   eventBus.removeAllListeners();
+  resetSharedShortcutThreadController();
 });
 
 describe("ChatPanel transport integration", () => {
@@ -126,14 +129,19 @@ describe("ChatPanel transport integration", () => {
     );
 
     fireEvent.keyDown(window, { altKey: true, code: "KeyZ", key: "z" });
+    await waitFor(() => {
+      expect(voiceController.startCalls.count).toBe(1);
+    });
     fireEvent.keyUp(window, { code: "KeyZ", key: "z" });
 
     await waitFor(() => {
       expect(voiceController.startCalls.count).toBe(1);
       expect(voiceController.stopCalls.count).toBe(1);
-      expect(transport.requests).toEqual([
-        { transcript: "take me to settings", voiceMode: true },
-      ]);
+      expect(transport.requests).toHaveLength(1);
+      expect(transport.requests[0]).toMatchObject({
+        transcript: "take me to settings",
+        voiceMode: true,
+      });
       expect(states).toContain("listening");
       expect(states).toContain("processing");
       expect(bubbleTexts).toContain("Listening...");
@@ -163,10 +171,238 @@ describe("ChatPanel transport integration", () => {
     fireEvent.keyUp(window, { code: "KeyZ", key: "z" });
 
     await waitFor(() => {
-      expect(transport.requests).toEqual([
-        { transcript: "open settings", voiceMode: true },
-      ]);
+      expect(transport.requests).toHaveLength(1);
+      expect(transport.requests[0]).toMatchObject({
+        transcript: "open settings",
+        voiceMode: true,
+      });
     });
+  });
+
+  it("reuses the same shortcut session for a follow-up asked within 120 seconds", async () => {
+    const transport = new FakeChatTransport();
+    const voiceController = new FakeVoiceController();
+    voiceController.stopResult = "where is settings";
+    let now = 10_000;
+    const dateNow = vi.spyOn(Date, "now").mockImplementation(() => now);
+
+    render(
+      <ChatPanel
+        transport={transport}
+        voiceController={voiceController}
+        mode="shortcut-voice"
+      />
+    );
+
+    fireEvent.keyDown(window, { altKey: true, code: "KeyZ", key: "z" });
+    fireEvent.keyUp(window, { code: "KeyZ", key: "z" });
+
+    await waitFor(() => expect(transport.requests).toHaveLength(1));
+
+    const firstRequest = transport.requests[0] as RunInferenceParams & {
+      sessionId?: string;
+      requestId?: string;
+    };
+    transport.emitInference({ type: "text", text: "open settings" }, firstRequest.requestId);
+    transport.emitInference({ type: "done" }, firstRequest.requestId);
+    await waitFor(() => {
+      expect(voiceController.spoken).toEqual(["open settings"]);
+    });
+
+    voiceController.stopResult = "what about billing";
+    now += 119_000;
+
+    fireEvent.keyDown(window, { altKey: true, code: "KeyZ", key: "z" });
+    await waitFor(() => {
+      expect(voiceController.startCalls.count).toBe(2);
+    });
+    fireEvent.keyUp(window, { code: "KeyZ", key: "z" });
+
+    await waitFor(() => expect(transport.requests).toHaveLength(2));
+
+    const secondRequest = transport.requests[1] as RunInferenceParams & {
+      sessionId?: string;
+    };
+    expect(firstRequest.sessionId).toBeTruthy();
+    expect(secondRequest.sessionId).toBe(firstRequest.sessionId);
+    dateNow.mockRestore();
+  });
+
+  it("starts a fresh shortcut session when Option+Shift+Z is used within the follow-up window", async () => {
+    const transport = new FakeChatTransport();
+    const voiceController = new FakeVoiceController();
+    let now = 20_000;
+    const dateNow = vi.spyOn(Date, "now").mockImplementation(() => now);
+    voiceController.stopResult = "show me settings";
+
+    render(
+      <ChatPanel
+        transport={transport}
+        voiceController={voiceController}
+        mode="shortcut-voice"
+      />
+    );
+
+    fireEvent.keyDown(window, { altKey: true, code: "KeyZ", key: "z" });
+    await waitFor(() => {
+      expect(voiceController.startCalls.count).toBe(1);
+    });
+    fireEvent.keyUp(window, { code: "KeyZ", key: "z" });
+    await waitFor(() => expect(transport.requests).toHaveLength(1));
+
+    const firstRequest = transport.requests[0] as RunInferenceParams & {
+      sessionId?: string;
+      requestId?: string;
+    };
+    transport.emitInference({ type: "text", text: "open settings" }, firstRequest.requestId);
+    transport.emitInference({ type: "done" }, firstRequest.requestId);
+    await waitFor(() => {
+      expect(voiceController.spoken).toEqual(["open settings"]);
+    });
+
+    now += 60_000;
+    voiceController.stopResult = "start over";
+
+    fireEvent.keyDown(window, { altKey: true, shiftKey: true, code: "KeyZ", key: "Z" });
+    await waitFor(() => {
+      expect(voiceController.startCalls.count).toBe(2);
+    });
+    fireEvent.keyUp(window, { code: "KeyZ", key: "Z" });
+
+    await waitFor(() => expect(transport.requests).toHaveLength(2));
+
+    const secondRequest = transport.requests[1] as RunInferenceParams & {
+      sessionId?: string;
+    };
+    expect(secondRequest.sessionId).toBeTruthy();
+    expect(secondRequest.sessionId).not.toBe(firstRequest.sessionId);
+    dateNow.mockRestore();
+  });
+
+  it("keeps the previous shortcut thread cleared after a canceled Option+Shift+Z capture", async () => {
+    const transport = new FakeChatTransport();
+    const voiceController = new FakeVoiceController();
+    let now = 30_000;
+    const dateNow = vi.spyOn(Date, "now").mockImplementation(() => now);
+    voiceController.stopResult = "first question";
+
+    render(
+      <ChatPanel
+        transport={transport}
+        voiceController={voiceController}
+        mode="shortcut-voice"
+      />
+    );
+
+    fireEvent.keyDown(window, { altKey: true, code: "KeyZ", key: "z" });
+    await waitFor(() => {
+      expect(voiceController.startCalls.count).toBe(1);
+    });
+    fireEvent.keyUp(window, { code: "KeyZ", key: "z" });
+    await waitFor(() => expect(transport.requests).toHaveLength(1));
+
+    const firstRequest = transport.requests[0] as RunInferenceParams & {
+      sessionId?: string;
+      requestId?: string;
+    };
+    transport.emitInference({ type: "text", text: "first answer" }, firstRequest.requestId);
+    transport.emitInference({ type: "done" }, firstRequest.requestId);
+    await waitFor(() => {
+      expect(voiceController.spoken).toEqual(["first answer"]);
+    });
+
+    now += 60_000;
+
+    fireEvent.keyDown(window, { altKey: true, shiftKey: true, code: "KeyZ", key: "Z" });
+    await waitFor(() => {
+      expect(voiceController.startCalls.count).toBe(2);
+    });
+    fireEvent.blur(window);
+    await waitFor(() => {
+      expect(voiceController.stopCalls.count).toBe(2);
+    });
+
+    voiceController.stopResult = "fresh after cancel";
+    fireEvent.keyDown(window, { altKey: true, code: "KeyZ", key: "z" });
+    await waitFor(() => {
+      expect(voiceController.startCalls.count).toBe(3);
+    });
+    fireEvent.keyUp(window, { code: "KeyZ", key: "z" });
+    await waitFor(() => expect(transport.requests).toHaveLength(2));
+
+    const secondRequest = transport.requests[1] as RunInferenceParams & {
+      sessionId?: string;
+    };
+    expect(secondRequest.sessionId).toBeTruthy();
+    expect(secondRequest.sessionId).not.toBe(firstRequest.sessionId);
+    dateNow.mockRestore();
+  });
+
+  it("interrupts an in-flight shortcut reply and ignores late chunks from the old request", async () => {
+    const transport = new FakeChatTransport();
+    const voiceController = new FakeVoiceController();
+    let now = 40_000;
+    const dateNow = vi.spyOn(Date, "now").mockImplementation(() => now);
+    voiceController.stopResult = "first question";
+
+    render(
+      <ChatPanel
+        transport={transport}
+        voiceController={voiceController}
+        mode="shortcut-voice"
+      />
+    );
+
+    fireEvent.keyDown(window, { altKey: true, code: "KeyZ", key: "z" });
+    await waitFor(() => {
+      expect(voiceController.startCalls.count).toBe(1);
+    });
+    fireEvent.keyUp(window, { code: "KeyZ", key: "z" });
+    await waitFor(() => expect(transport.requests).toHaveLength(1));
+
+    const firstRequest = transport.requests[0] as RunInferenceParams & {
+      sessionId?: string;
+      requestId?: string;
+      deliveryMode?: string;
+    };
+
+    now += 15_000;
+    voiceController.stopResult = "follow up question";
+
+    fireEvent.keyDown(window, { altKey: true, code: "KeyZ", key: "z" });
+    await waitFor(() => {
+      expect(voiceController.startCalls.count).toBe(2);
+    });
+    fireEvent.keyUp(window, { code: "KeyZ", key: "z" });
+    await waitFor(() => expect(transport.requests).toHaveLength(2));
+
+    const secondRequest = transport.requests[1] as RunInferenceParams & {
+      sessionId?: string;
+      requestId?: string;
+      deliveryMode?: string;
+    };
+    expect(secondRequest.sessionId).toBe(firstRequest.sessionId);
+    expect(secondRequest.deliveryMode).toBe("immediate");
+
+    transport.emitInference(
+      { type: "text", text: "stale first answer" },
+      firstRequest.requestId
+    );
+    transport.emitInference({ type: "done" }, firstRequest.requestId);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(voiceController.spoken).toEqual([]);
+
+    transport.emitInference(
+      { type: "text", text: "fresh follow up answer" },
+      secondRequest.requestId
+    );
+    transport.emitInference({ type: "done" }, secondRequest.requestId);
+    await waitFor(() => {
+      expect(voiceController.spoken).toEqual(["fresh follow up answer"]);
+    });
+
+    dateNow.mockRestore();
   });
 
   it("cancels shortcut capture when the window blurs", async () => {
@@ -257,7 +493,11 @@ describe("ChatPanel transport integration", () => {
 
     await Promise.resolve();
     await Promise.resolve();
-    expect(transport.requests).toEqual([{ transcript: "help me", voiceMode: true }]);
+    expect(transport.requests).toHaveLength(1);
+    expect(transport.requests[0]).toMatchObject({
+      transcript: "help me",
+      voiceMode: true,
+    });
 
     transport.emitInference({ type: "text", text: "Right here" });
     transport.emitInference({ type: "done" });
@@ -304,7 +544,11 @@ describe("ChatPanel transport integration", () => {
 
     await Promise.resolve();
     await Promise.resolve();
-    expect(transport.requests).toEqual([{ transcript: "help me", voiceMode: true }]);
+    expect(transport.requests).toHaveLength(1);
+    expect(transport.requests[0]).toMatchObject({
+      transcript: "help me",
+      voiceMode: true,
+    });
 
     transport.emitInference({ type: "text", text: "Right here" });
     transport.emitInference({ type: "done" });

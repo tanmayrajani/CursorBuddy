@@ -13,9 +13,11 @@ import { eventBus } from "../events/event-bus";
 import { parsePointingCoordinates } from "../lib/point-tag-parser";
 import { DS } from "../lib/design-tokens";
 import { useChatIPC } from "../hooks/use-chat-ipc";
+import { getSharedShortcutThreadController } from "../lib/shortcut-thread";
 import type {
   ChatTransport,
   InferenceChunk,
+  RunInferenceParams,
   SpeakResult,
   TranscriptData,
 } from "../lib/chat-transport";
@@ -68,6 +70,7 @@ export const ChatPanel: React.FC<{
   voiceController,
   mode = "panel",
 }) => {
+  const shortcutThreadController = getSharedShortcutThreadController();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
@@ -80,6 +83,7 @@ export const ChatPanel: React.FC<{
   const isListeningRef = useRef(false);
   const bubbleTimeoutRef = useRef<number | null>(null);
   const shortcutRequestUrlRef = useRef<string | null>(null);
+  const activeShortcutRequestIdRef = useRef<string | null>(null);
   const thinkingStateRef = useRef<{
     messageId: string | null;
     startedAt: number | null;
@@ -205,6 +209,15 @@ export const ChatPanel: React.FC<{
 
   // ── Inference chunk handler (via IPC hook) ─────────────────
   const handleInferenceChunk = useCallback((chunk: InferenceChunk) => {
+    if (
+      isShortcutVoiceMode &&
+      activeShortcutRequestIdRef.current &&
+      chunk.requestId &&
+      chunk.requestId !== activeShortcutRequestIdRef.current
+    ) {
+      return;
+    }
+
     if (chunk.type === "thinking") {
       const thinking = thinkingStateRef.current;
       if (thinking.messageId) {
@@ -242,6 +255,14 @@ export const ChatPanel: React.FC<{
       const finalText = streamingTextRef.current;
       finalizeThinkingChip();
       setIsStreaming(false);
+
+      if (isShortcutVoiceMode && activeShortcutRequestIdRef.current) {
+        shortcutThreadController.finishRequest({
+          requestId: activeShortcutRequestIdRef.current,
+          outcome: "success",
+        });
+        activeShortcutRequestIdRef.current = null;
+      }
 
       // Parse POINT tags and trigger cursor flight
       const parsed = parsePointingCoordinates(finalText);
@@ -331,6 +352,13 @@ export const ChatPanel: React.FC<{
       finalizeThinkingChip();
       resetThinkingState();
       setIsStreaming(false);
+      if (isShortcutVoiceMode && activeShortcutRequestIdRef.current) {
+        shortcutThreadController.finishRequest({
+          requestId: activeShortcutRequestIdRef.current,
+          outcome: "error",
+        });
+        activeShortcutRequestIdRef.current = null;
+      }
       if (
         isShortcutVoiceMode &&
         lastRequestModeRef.current === "voice" &&
@@ -421,11 +449,19 @@ export const ChatPanel: React.FC<{
       eventBus.emit("cursor:set-voice-state", { state: "processing" });
 
       // Trigger inference via Electron IPC
-      runInference(
-        isVoiceMessage
-          ? { transcript: text.trim(), voiceMode: true }
-          : { transcript: text.trim() }
-      );
+      const request: RunInferenceParams = isVoiceMessage
+        ? { transcript: text.trim(), voiceMode: true }
+        : { transcript: text.trim() };
+
+      if (isShortcutVoiceMode && isVoiceMessage) {
+        const shortcutRequest = shortcutThreadController.prepareRequest();
+        request.sessionId = shortcutRequest.sessionId;
+        request.requestId = shortcutRequest.requestId;
+        request.deliveryMode = shortcutRequest.deliveryMode;
+        activeShortcutRequestIdRef.current = shortcutRequest.requestId;
+      }
+
+      runInference(request);
     },
     [isShortcutVoiceMode, isStreaming, runInference, showShortcutBubble]
   );
@@ -479,7 +515,15 @@ export const ChatPanel: React.FC<{
   }, [isShortcutVoiceMode, settleVoiceVisuals, showShortcutBubble]);
 
   const handleVoiceStart = useCallback(() => {
-    if (!voiceController || isStreaming || isListeningRef.current) return;
+    if (!voiceController || isListeningRef.current) return;
+    if (isStreaming) {
+      if (!isShortcutVoiceMode) return;
+      shortcutRequestUrlRef.current = null;
+      setIsStreaming(false);
+      streamingTextRef.current = "";
+      resetThinkingState();
+      clearShortcutBubble({ hideOverlay: false });
+    }
 
     setVoiceError(null);
     isListeningRef.current = true;
@@ -501,6 +545,8 @@ export const ChatPanel: React.FC<{
     isListening,
     isShortcutVoiceMode,
     isStreaming,
+    clearShortcutBubble,
+    resetThinkingState,
     showShortcutBubble,
     voiceController,
   ]);
@@ -575,6 +621,9 @@ export const ChatPanel: React.FC<{
       if (event.repeat) return;
       if (event.altKey && event.code === "KeyZ") {
         event.preventDefault();
+        if (event.shiftKey) {
+          shortcutThreadController.clearThread();
+        }
         handleVoiceStart();
       }
     };
