@@ -141,9 +141,10 @@ describe("ChatPanel transport integration", () => {
     });
   });
 
-  it("submits the final transcript when the launcher session ends naturally", async () => {
+  it("waits for shortcut release before sending a captured transcript", async () => {
     const transport = new FakeChatTransport();
     const voiceController = new FakeVoiceController();
+    voiceController.stopResult = "open settings";
 
     render(
       <ChatPanel
@@ -156,11 +157,44 @@ describe("ChatPanel transport integration", () => {
     fireEvent.keyDown(window, { altKey: true, code: "KeyZ", key: "z" });
     voiceController.emitResult({ transcript: "open settings" });
 
+    await Promise.resolve();
+    expect(transport.requests).toEqual([]);
+
+    fireEvent.keyUp(window, { code: "KeyZ", key: "z" });
+
     await waitFor(() => {
       expect(transport.requests).toEqual([
         { transcript: "open settings", voiceMode: true },
       ]);
     });
+  });
+
+  it("cancels shortcut capture when the window blurs", async () => {
+    const transport = new FakeChatTransport();
+    const voiceController = new FakeVoiceController();
+    voiceController.stopResult = "open settings";
+
+    render(
+      <ChatPanel
+        transport={transport}
+        voiceController={voiceController}
+        mode="shortcut-voice"
+      />
+    );
+
+    fireEvent.keyDown(window, { altKey: true, code: "KeyZ", key: "z" });
+    fireEvent.blur(window);
+
+    await waitFor(() => {
+      expect(voiceController.stopCalls.count).toBe(1);
+    });
+
+    expect(transport.requests).toEqual([]);
+
+    fireEvent.keyUp(window, { code: "KeyZ", key: "z" });
+    await Promise.resolve();
+    expect(voiceController.stopCalls.count).toBe(1);
+    expect(transport.requests).toEqual([]);
   });
 
   it("shows a cursor bubble when shortcut voice captures no transcript", async () => {
