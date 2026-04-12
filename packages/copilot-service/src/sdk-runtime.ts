@@ -2,6 +2,10 @@ import { unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { approveAll } from "@github/copilot-sdk";
+import {
+  getKnowledgeBaseMatches,
+  type KnowledgeBaseMatch,
+} from "./knowledge-base";
 import type { CopilotRuntime } from "./service";
 import type { CopilotChatRequest } from "./protocol";
 
@@ -40,9 +44,26 @@ export type CopilotAttachment =
       displayName?: string;
     };
 
-export function buildCursorBuddyPrompt(request: CopilotChatRequest): string {
+function compactActionLabels(labels: string[] | undefined): string[] {
+  return (labels ?? []).filter((label) => {
+    const normalized = label.trim().toLowerCase();
+    return ![
+      "recommended for:",
+      "note:",
+      "caution:",
+      "warning:",
+      "tip:",
+    ].includes(normalized);
+  });
+}
+
+export function buildCursorBuddyPrompt(
+  request: CopilotChatRequest,
+  options: { kbMatches?: KnowledgeBaseMatch[] } = {}
+): string {
   const domSnippets = request.context?.domSnippets ?? [];
   const screenshot = request.context?.screenshot;
+  const kbMatches = options.kbMatches ?? [];
 
   const lines = [
     "you are cursorbuddy, a concise assistant embedded inside frontend2.",
@@ -50,6 +71,10 @@ export function buildCursorBuddyPrompt(request: CopilotChatRequest): string {
     "if pointing would help, append a point tag at the very end in the format [POINT:x,y:label] using integer viewport pixel coordinates.",
     "if visible elements already include x/y coordinates, use those exact coordinates.",
     "if DOM coordinates are unavailable and a screenshot is attached, infer integer x,y coordinates directly from the screenshot.",
+    "use visible DOM elements and the screenshot for what is on the current screen right now.",
+    "use the retrieved Airbase KB evidence below for product workflows, navigation paths, tabs, and labels that may not be visible on screen.",
+    "if the KB evidence suggests multiple plausible flows, ask exactly one concise clarifying question before giving steps.",
+    "do not invent exact tabs, paths, or labels unless they are supported by visible context or KB evidence.",
     "if pointing would not help, append [POINT:none].",
     "",
     "current app context:",
@@ -90,6 +115,51 @@ export function buildCursorBuddyPrompt(request: CopilotChatRequest): string {
     });
   }
 
+  if (kbMatches.length > 0) {
+    lines.push("- retrieved Airbase KB evidence:");
+    kbMatches.forEach((match, index) => {
+      lines.push(
+        `${index + 1}. article="${match.article.title}" module="${match.article.module ?? "unknown"}" breadcrumbs="${(match.article.breadcrumbs ?? []).join(" > ")}"`
+      );
+
+      if (match.matchedTerms.length > 0) {
+        lines.push(`   matched terms: ${match.matchedTerms.join(", ")}`);
+      }
+
+      if (match.article.summary) {
+        lines.push(`   summary: ${match.article.summary}`);
+      }
+
+      if (match.article.ui_paths && match.article.ui_paths.length > 0) {
+        lines.push(`   likely paths: ${match.article.ui_paths.slice(0, 3).join(" | ")}`);
+      }
+
+      const sections = match.relevantSections.length > 0
+        ? match.relevantSections
+        : (match.article.sections ?? []).slice(0, 1);
+
+      sections.slice(0, 2).forEach((section) => {
+        const parentPath =
+          section.parents && section.parents.length > 0
+            ? ` (${section.parents.join(" > ")})`
+            : "";
+        lines.push(`   section: ${section.heading ?? "unknown"}${parentPath}`);
+
+        const clues = section.navigation_clues ?? [];
+        clues.slice(0, 2).forEach((clue) => {
+          lines.push(`   clue: ${clue}`);
+        });
+      });
+
+      const actionLabels = compactActionLabels(match.article.action_labels);
+      if (actionLabels.length > 0) {
+        lines.push(`   actions: ${actionLabels.slice(0, 8).join(", ")}`);
+      }
+
+      lines.push(`   source: ${match.article.url}`);
+    });
+  }
+
   lines.push("", `user request: ${request.transcript}`);
   return lines.join("\n");
 }
@@ -118,7 +188,9 @@ export function createSdkCopilotRuntime(
         session = await createSession(request.sessionId);
       }
 
-      const prompt = buildCursorBuddyPrompt(request);
+      const prompt = buildCursorBuddyPrompt(request, {
+        kbMatches: getKnowledgeBaseMatches(request),
+      });
       const screenshotAttachment = await createScreenshotAttachment(request);
       const attachments = screenshotAttachment
         ? [screenshotAttachment.attachment]
