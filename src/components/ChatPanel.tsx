@@ -490,7 +490,7 @@ export const ChatPanel: React.FC<{
     }
     eventBus.emit("cursor:set-voice-state", { state: "listening" });
 
-    void voiceController.startListening().catch((error) => {
+    void voiceController.startListening({ keepAliveDuringPauses: true }).catch((error) => {
       handleVoiceListeningResult({
         transcript: null,
         error: error instanceof Error ? error : new Error("Voice input failed."),
@@ -522,11 +522,35 @@ export const ChatPanel: React.FC<{
       });
   }, [handleVoiceListeningResult, voiceController]);
 
+  const handleVoiceCancel = useCallback(() => {
+    if (!voiceController || !isListeningRef.current) return;
+
+    isListeningRef.current = false;
+    shortcutRequestUrlRef.current = null;
+    setIsListening(false);
+    setVoiceError(null);
+
+    if (isShortcutVoiceMode) {
+      clearShortcutBubble();
+      settleVoiceVisuals({ hideOverlay: false });
+    } else {
+      settleVoiceVisuals();
+    }
+
+    void voiceController.stopListening().catch(() => {});
+  }, [
+    clearShortcutBubble,
+    isShortcutVoiceMode,
+    settleVoiceVisuals,
+    voiceController,
+  ]);
+
   useEffect(() => {
     if (!isShortcutVoiceMode || !voiceController?.onListeningResult) return;
 
     return voiceController.onListeningResult((result) => {
       if (!isListeningRef.current) return;
+      if (!result.error) return;
       handleVoiceListeningResult(result);
     });
   }, [handleVoiceListeningResult, isShortcutVoiceMode, voiceController]);
@@ -565,7 +589,7 @@ export const ChatPanel: React.FC<{
 
     const handleWindowBlur = () => {
       if (isListening) {
-        handleVoiceStop();
+        handleVoiceCancel();
       }
     };
 
@@ -578,7 +602,14 @@ export const ChatPanel: React.FC<{
       window.removeEventListener("keyup", handleWindowKeyUp);
       window.removeEventListener("blur", handleWindowBlur);
     };
-  }, [handleVoiceStart, handleVoiceStop, isListening, isShortcutVoiceMode, voiceController]);
+  }, [
+    handleVoiceCancel,
+    handleVoiceStart,
+    handleVoiceStop,
+    isListening,
+    isShortcutVoiceMode,
+    voiceController,
+  ]);
 
   useEffect(() => {
     if (!isShortcutVoiceMode) return;
