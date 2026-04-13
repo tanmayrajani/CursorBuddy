@@ -32,6 +32,9 @@ describe("SDK Copilot runtime", () => {
     expect(prompt).toContain("route: /workflows/1/edit");
     expect(prompt).toContain('text="Save changes"');
     expect(prompt).toContain("x=320 y=64");
+    expect(prompt).toContain("kb_prompt_version: 1");
+    expect(prompt).toContain("kb_match_count: 0");
+    expect(prompt).toContain("- retrieved Airbase KB evidence: none");
     expect(prompt).toContain("user request: where do i save?");
     expect(prompt).toContain("[POINT:x,y:label]");
   });
@@ -55,6 +58,8 @@ describe("SDK Copilot runtime", () => {
     expect(prompt).toContain("screenshot viewport: 1280x720 pixels");
     expect(prompt).toContain("top-left of the screenshot is (0,0)");
     expect(prompt).toContain("infer integer x,y coordinates directly from the screenshot");
+    expect(prompt).toContain("kb_prompt_version: 1");
+    expect(prompt).toContain("kb_match_count: 0");
     expect(prompt).not.toContain("- visible elements:");
   });
 
@@ -109,6 +114,8 @@ describe("SDK Copilot runtime", () => {
     );
 
     expect(prompt).toContain("- retrieved Airbase KB evidence:");
+    expect(prompt).toContain("kb_prompt_version: 1");
+    expect(prompt).toContain("kb_match_count: 1");
     expect(prompt).toContain('article="Manage Reimbursement Receipts Using Receipt Inbox"');
     expect(prompt).toContain("matched terms: archived receipts, receipt inbox");
     expect(prompt).toContain("section: Archived Receipts");
@@ -167,6 +174,8 @@ describe("SDK Copilot runtime", () => {
     ]);
     expect(prompts[0]).toContain("user request: where do i save?");
     expect(prompts[0]).toContain("screenshot attached: yes");
+    expect(prompts[0]).toContain("kb_prompt_version: 1");
+    expect(prompts[0]).toMatch(/kb_match_count: \d+/);
     expect(attachmentsSeen).toHaveLength(1);
     expect(Array.isArray(attachmentsSeen[0])).toBe(true);
     const firstAttachment = (attachmentsSeen[0] as Array<Record<string, unknown>>)[0];

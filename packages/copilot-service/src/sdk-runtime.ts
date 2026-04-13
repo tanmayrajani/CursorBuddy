@@ -57,6 +57,17 @@ function compactActionLabels(labels: string[] | undefined): string[] {
   });
 }
 
+function logKnowledgeBaseSelection(
+  request: CopilotChatRequest,
+  kbMatches: KnowledgeBaseMatch[]
+) {
+  console.info(
+    `[cursorbuddy] kb_prompt session=${request.sessionId} version=1 count=${kbMatches.length} titles=${JSON.stringify(
+      kbMatches.map((match) => match.article.title)
+    )}`
+  );
+}
+
 export function buildCursorBuddyPrompt(
   request: CopilotChatRequest,
   options: { kbMatches?: KnowledgeBaseMatch[] } = {}
@@ -76,6 +87,8 @@ export function buildCursorBuddyPrompt(
     "if the KB evidence suggests multiple plausible flows, ask exactly one concise clarifying question before giving steps.",
     "do not invent exact tabs, paths, or labels unless they are supported by visible context or KB evidence.",
     "if pointing would not help, append [POINT:none].",
+    "kb_prompt_version: 1",
+    `kb_match_count: ${kbMatches.length}`,
     "",
     "current app context:",
     `- route: ${request.context?.route ?? "unknown"}`,
@@ -158,6 +171,8 @@ export function buildCursorBuddyPrompt(
 
       lines.push(`   source: ${match.article.url}`);
     });
+  } else {
+    lines.push("- retrieved Airbase KB evidence: none");
   }
 
   lines.push("", `user request: ${request.transcript}`);
@@ -188,8 +203,10 @@ export function createSdkCopilotRuntime(
         session = await createSession(request.sessionId);
       }
 
+      const kbMatches = getKnowledgeBaseMatches(request);
+      logKnowledgeBaseSelection(request, kbMatches);
       const prompt = buildCursorBuddyPrompt(request, {
-        kbMatches: getKnowledgeBaseMatches(request),
+        kbMatches,
       });
       const screenshotAttachment = await createScreenshotAttachment(request);
       const attachments = screenshotAttachment
